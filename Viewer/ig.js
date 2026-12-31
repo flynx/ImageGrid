@@ -33,6 +33,10 @@ var path = require('path')
 require = require('./cfg/requirejs')(require, path.resolve(__dirname)).requirejs
 require.main = {filename: (nodeRequire.main || {}).filename}
 
+// The CLI can run after npm ci, without a generated browser version.js.
+require.define('version', [], function(){
+	return {version: nodeRequire('./package.json').version} })
+
 var core = require('features/core')
 // XXX for some reason if this is not loaded here things break in CLI...
 // 		...setting priority does not help...

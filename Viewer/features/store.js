@@ -471,7 +471,8 @@ module.Store = core.ImageGridFeatures.Feature({
 		'store-localstorage',
 		'store-fs',
 	],
-	isApplicable: function(){ return typeof(localStorage) != 'undefined' },
+	isApplicable: function(){ return typeof(window) != 'undefined'
+			&& typeof(localStorage) != 'undefined' },
 
 	actions: StoreActions,
 
@@ -657,7 +658,8 @@ module.StoreLocalStorage = core.ImageGridFeatures.Feature({
 		'store',
 	],
 	isApplicable: function(){ 
-		return typeof(localStorage) != 'undefined' 
+		return typeof(window) != 'undefined'
+			&& typeof(localStorage) != 'undefined'
 			&& typeof(sessionStorage) != 'undefined' },
 
 	actions: StoreLocalStorageActions,

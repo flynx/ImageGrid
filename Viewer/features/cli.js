@@ -426,27 +426,20 @@ var CLIActions = actions.Actions({
 			path = path ?? '.'
 			// needed to get the default index dir name...
 			this.setupFeatures('fs')
-			//this.setupFeatures()
-			file.listIndexes(path)
-				.on('end', function(paths){
-					paths = paths
-						.map(function(p){
-							return p
-								.split(that.config['index-dir'])
-								.shift() })
-					// normalize path...
-					path.at(-1) != '/'
-						&& (path += '/')
-					// handle --nested-only
-					options['nested-only']
-						&& paths.includes(path)
-						&& paths.splice(paths.indexOf(path), 1)
-					paths = options.recursive ? 
-						paths
-						: file.skipNested(paths)
-							.sortAs(paths)
-					for(var p of paths){
-						console.log(p) } }) }],
+			var dir = this.config['index-dir']
+			return new Promise(function(resolve, reject){
+				var paths = []
+				file.listIndexes(path, dir)
+					.on('error', reject)
+					.on('data', function(index){
+						var parent = pathlib.dirname(index)
+						if(!options['nested-only'] || pathlib.resolve(parent) != pathlib.resolve(path)){
+							paths.push(util.normalizePath(parent) + '/') } })
+					.on('end', function(){
+						var result = options.recursive ? paths : file.skipNested(paths, dir)
+						for(var p of result.sort()){
+							console.log(p) }
+						resolve() }) }) }],
 
 	// XXX check if index exists:
 	// 			yes: warn + stup
@@ -500,28 +493,22 @@ var CLIActions = actions.Actions({
 					: process.cwd())
 			options = options || {}
 
-			// XXX should we use a clean index or do this in-place???
-			//var index = this.constructor(..)
 			var index = this
+			// A fresh CLI process has no active index. Load the previous edit
+			// before scanning the directory, and leave the manual order intact.
 			return (mode == 'create' ?
 					index.loadImages(path)
-					: index.loadNewImages(path))
-				// save base index...
-				.then(function(){ 
-					return index.saveIndex() })
-				// sharp stuff...
-				.then(function(){
+					: index.loadIndex(path).then(function(){
+						return index.loadNewImages(path) }))
+				.then(async function(added){
+					if(mode == 'update' && added && !added.length){
+						return }
+					index.markChanged('all')
 					if(index.makePreviews){
-						return Promise.all([
-							// NOTE: no need to call .cacheMetadata(..) as 
-							// 		it is already running after .loadImages(..)
-							index.makePreviews('all') ])} })
-				.then(function(){
-					return index
-						.sortImages()
-						.saveIndex() }) }],
-	// XXX does not work yet...
-	// 		... -h breaks things...
+						await index.makePreviews('all') }
+					if(mode == 'create'){
+						index.sortImages() }
+					return index.saveIndex() }) }],
 	cliUpdateIndex: ['- System/CLI/update index',
 		{cli: {
 			name: '@update',
@@ -566,7 +553,7 @@ var CLIActions = actions.Actions({
 									: '-' }
 							Modified date: ${ modified }`) },
 					function(err){
-						console.error('Can\'t find or load index at:', path) }) }],
+						throw new Error('Cannot load index at '+ path +': '+ (err && err.message || err)) }) }],
 	cliListCollections: ['- System/CLI/list collections in index',
 		{cli: argv && argv.Parser({
 			key: '@collections',
@@ -602,7 +589,7 @@ var CLIActions = actions.Actions({
 								: console.log(name) } },
 					function(err){
 						// XXX how do we handle rejection???
-						console.error('Can\'t find or load index at:', path) }) }],
+						throw new Error('Cannot load index at '+ path +': '+ (err && err.message || err)) }) }],
 
 	// XXX
 	cliCloneIndex: ['- System/CLI/clone index',
@@ -703,12 +690,8 @@ var CLIActions = actions.Actions({
 					function(){
 						// export collection...
 						if(collection){
-							if(!that.collections[collection]){
-								console.error(
-									'Can\'t find collection "'+collection+'" in index at:', path)
-								// XXX how do we handle rejection???
-								//return Promise.reject('moo') 
-								return } 
+							if(!that.collections || !that.collections[collection]){
+								throw new Error('Unknown collection: '+ collection) }
 							var resolve
 							var reject
 							// XXX add a timeout???
@@ -723,7 +706,7 @@ var CLIActions = actions.Actions({
 						return that.exportImages(options) },
 					function(err){
 						// XXX how do we handle rejection???
-						console.error('Can\'t find or load index at:', path) }) }],
+						throw new Error('Cannot load index at '+ path +': '+ (err && err.message || err)) }) }],
 
 
 	cliRepairIndex: ['- System/CLI/repair index',
@@ -747,14 +730,8 @@ var CLIActions = actions.Actions({
 
 			await this.loadIndex(path ?? '.')
 
-			var changes = await this.checkIndex()
-
-			// XXX print...
-			console.log(options.ro, changes)
-
-			options.ro
-				//|| this.saveIndexHere()
-				|| console.log('save')
+			var changes = await this.checkIndex({readOnly: !!options.ro})
+			console.log(options.ro ? 'Proposed changes:' : 'Changes:', changes)
 	   	}],
 
 
@@ -853,6 +830,14 @@ module.CLI = core.ImageGridFeatures.Feature({
 				//var pkg = require('package.json')
 				var pkg = nodeRequire('./package.json')
 				var wait_for = []
+				var args = process.argv.slice()
+				// Simple commands do not have a nested parser. Select help
+				// before dispatching an action with filesystem side effects.
+				var start = global.ELECTRON_PACKAGED ? 1 : 2
+				if(args.slice(start).some(function(arg){ return /^(-h|--help)$/.test(arg) })
+						&& args.slice(start).some(function(arg){
+							return /^(init|update|info)(=|$)/.test(arg) })){
+					args.splice(start, args.length, '--help') }
 				// XXX
 				var interactive = false
 
@@ -936,17 +921,16 @@ module.CLI = core.ImageGridFeatures.Feature({
 						//args.push('gui')
 					})
 					.stop(function(){ process.exit() })
-					.error(function(){ process.exit() })
-					.then(function(){
-						// XXX
-					})()
+					.error(function(){ process.exit(1) })(args)
 
-				// XXX not all promises in the system resolve strictly 
-				// 		after all the work is done, some resolve before that
-				// 		point and this calling process.exit() will interrupt 
-				// 		them...
-				this.__keep_running
-					|| this.afterAction(function(){ this.stop() }) }],
+				// Wait for filesystem work, including index writes, before stopping.
+				Promise.all(wait_for)
+					.catch(function(err){
+						process.exitCode = 1
+						console.error(err && err.message || err) })
+					.then(function(){
+						if(!that.__keep_running){
+							that.stop() } }) }],
 	],
 })
 
