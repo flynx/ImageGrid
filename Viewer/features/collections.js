@@ -1173,6 +1173,8 @@ var CollectionActions = actions.Actions({
 				// An in-memory recovery snapshot must retain the lazy loader.
 				if(mode == 'full' && state.path){
 					s.path = state.path }
+				if(state.bookmark_metadata){
+					s.bookmark_metadata = JSON.parse(JSON.stringify(state.bookmark_metadata)) }
 				var data = ((mode == 'base' && state.crop_stack) ? 
 						(state.crop_stack[0] || state.data)
 						: state.data)
@@ -1637,6 +1639,7 @@ module.Collection = core.ImageGridFeatures.Feature({
 									|| res.changes[id].indexOf('metadata') >= 0){
 								res.index[path +'/metadata'] = metadata }
 							Object.keys(raw)
+								.filter(key => key != 'bookmark_metadata')
 								.forEach(function(key){ metadata[key] = raw[key] })
 
 							raw.date = res.date
@@ -1937,7 +1940,8 @@ module.CollectionTags = core.ImageGridFeatures.Feature({
 
 				return function(){
 					// save local tags...
-					var local_tags = this.collections[title].local_tags = {}
+					// Preserve sidecars loaded by a Viewer without local tag editing.
+					var local_tags = this.collections[title].local_tags ??= {}
 					local_tag_names
 						.forEach(function(tag){ 
 							/* XXX not sure which approach is better, 
@@ -2028,12 +2032,12 @@ module.CollectionTags = core.ImageGridFeatures.Feature({
 							if(!c || !c.data){
 								return }
 
-							var t = (c.data.tags || {}).tags || {}
+							// Read the serialized map, not the live Tags.tags method.
+							// A Set would become {} on the next JSON save.
+							var t = json.collections[title].data.tags?.tags || {}
 							var lt = c.local_tags = c.local_tags || {}
-
-							;(that.config['collection-local-tags'] || [])
-								.forEach(function(tag){
-									lt[tag] = new Set(lt[tag] || t[tag] || []) }) }) }],
+							for(var tag of ['bookmark', 'marked', ...(that.config['collection-local-tags'] || [])]){
+								if(t[tag]){ lt[tag] = [...t[tag]] } } }) }],
 	],
 })
 
@@ -2968,7 +2972,15 @@ var FileSystemCollectionActions = actions.Actions({
 								throw new Error('Collection changed while loading: '+ title) }
 							if(!res[path]?.data){
 								throw new Error('Missing collection data: '+ title) }
-							state.data = that.prepareIndexForLoad(res[path]).data }) })) }],
+							var prepared = that.prepareIndexForLoad(res[path])
+							state.data = prepared.data
+							state.bookmark_metadata = prepared.bookmark_metadata
+							// A full save may visit an unopened collection. Preserve
+							// its own marks, independently of the active view.
+							if(res[path].bookmarked || res[path].marked){
+								state.local_tags ??= {}
+								state.local_tags.bookmark = state.data.tags.values('bookmark')
+								state.local_tags.marked = state.data.tags.values('marked') } }) })) }],
 
 	// XXX revise...
 	// XXX this should be generic... (???)

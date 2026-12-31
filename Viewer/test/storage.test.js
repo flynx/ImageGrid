@@ -454,6 +454,114 @@ test('legacy archives survive a full disk save and a second independent load', a
 	}
 })
 
+function bookmarkFixture(version, note){
+	return {
+		data:{version, current:'a', ribbons:[['a'],['b']], order:['a','b'], image_file:null},
+		images:{a:{id:'a', path:'a.jpg'}, b:{id:'b', path:'b.jpg'}},
+		marked:['a'],
+		bookmarked:[['b'], {b:{note}, other:{nested:[1,false,null]}}],
+	}
+}
+
+for(const version of ['2.1','2.2','2.3']){
+	test('Gen3 '+ version +' preserves bookmarks, marks and focus across a disk round trip', async t => {
+		const dir = await tempDir(t)
+		const src = dir+'/src', copy = dir+'/copy'
+		const parts = bookmarkFixture(version,'private')
+		if(version != '2.1'){ parts.current = 'b' }
+		await file.writeIndex(parts,src+'/.ImageGrid',date)
+		const ig = grid(src)
+		await ig.loadIndex(src)
+		await ig.saveIndex(copy)
+		const restored = grid(copy)
+		await restored.loadIndex(copy)
+		assert.equal(restored.current, parts.current || 'a')
+		assert.deepEqual(restored.data.ribbon_order.map(r => restored.data.getImages(r)), parts.data.ribbons)
+		assert.deepEqual(restored.data.tags.values('marked'), parts.marked)
+		assert.deepEqual(restored.data.tags.values('bookmark'), parts.bookmarked[0])
+		const saved = (await file.loadIndex(copy))[copy]
+		assert.equal(saved.data.version,'3.1')
+		assert.deepEqual(saved.bookmarked,parts.bookmarked)
+		assert.deepEqual((await file.loadIndex(src))[src],parts)
+	})
+}
+
+test('a recovery copy includes unopened collections even without a history date', async t => {
+	load('features/collections')
+	const dir = await tempDir(t)
+	const index = dir+'/src/.ImageGrid'
+	const local = [['a'], {a:{note:'inner'}}]
+	const parts = bookmarkFixture('2.3','outer')
+	await file.writeIndex({...parts, collections:{c:{title:'Client',count:2}},
+		'collections/c/data':parts.data, 'collections/c/bookmarked':local},index,date)
+	const ig = grid(dir,'collections')
+	await ig.loadIndex(dir+'/src')
+	assert.equal(ig.collections.Client.data,undefined)
+	await ig.saveIndex(dir+'/copy')
+	const fresh = grid(dir,'collections')
+	await fresh.loadIndex(dir+'/copy')
+	await fresh.collectionPathLoader('Client',fresh.collections.Client)
+	assert.deepEqual(fresh.collections.Client.data.order,parts.data.order)
+	const nested = dir+'/copy/.ImageGrid/collections/c'
+	assert.deepEqual((await file.loadIndex(nested,false))[nested].bookmarked,local)
+})
+
+test('history and unsaved recovery keep bookmark metadata with their own revision', async t => {
+	load('features/collections')
+	const dir = await tempDir(t)
+	const index = dir+'/.ImageGrid'
+	const next = '20260102000000'
+	const before = bookmarkFixture('2.3','old')
+	const local = [['a'], {a:{note:'local'}}]
+	await file.writeIndex({...before, collections:{c:{title:'Client',count:2}},
+		'collections/c/data':before.data, 'collections/c/bookmarked':local},index,date)
+	const recent = bookmarkFixture('2.3','new')
+	await file.writeIndex({bookmarked:recent.bookmarked,
+		'collections/c/bookmarked':[['b'], {b:{note:'changed'}}]},index,next)
+	const ig = grid(dir,'collections')
+	await ig.loadIndex(dir,date)
+	ig.location.historic = true
+	await ig.saveIndex()
+	assert.deepEqual((await file.loadIndex(dir))[dir].bookmarked,before.bookmarked)
+	const nested = index+'/collections/c'
+	assert.deepEqual((await file.loadIndex(nested,false))[nested].bookmarked,local)
+	const snapshot = ig.json('full')
+	await ig.loadIndex(dir,next)
+	assert.deepEqual(ig.prepareIndexForWrite(null,true).index.bookmarked,recent.bookmarked)
+	ig.load(snapshot)
+	const restored = ig.prepareIndexForWrite(null,true).index
+	assert.deepEqual(restored.bookmarked,before.bookmarked)
+	assert.deepEqual(restored['collections/c/bookmarked'],local)
+	assert.ok(!('bookmark_metadata' in restored['collections/c/metadata']))
+})
+
+test('private bookmark payloads stay out of current-view exports, other archives and merges', async t => {
+	const dir = await tempDir(t)
+	const src = dir+'/cards/A', other = dir+'/cards/B'
+	const parts = bookmarkFixture('2.3','private')
+	await file.writeIndex(parts,src+'/.ImageGrid',date)
+	await file.writeIndex({...parts,bookmarked:[[],{}]},other+'/.ImageGrid',date)
+	for(const root of [src,other]){
+		for(const id of ['a','b']){ await fs.writeFile(root+'/'+id+'.jpg',root+id) }
+	}
+	const ig = grid(src,'crop')
+	await ig.loadIndex(src)
+	ig.crop(['a'])
+	await ig.exportIndex({path:dir+'/client'})
+	assert.deepEqual((await file.loadIndex(dir+'/client'))[dir+'/client'].bookmarked,[[],{}])
+	ig.uncrop()
+	assert.deepEqual(ig.prepareIndexForWrite(null,true).index.bookmarked,parts.bookmarked)
+	await ig.loadIndex(other)
+	assert.deepEqual(ig.prepareIndexForWrite(null,true).index.bookmarked,[[],{}])
+	await ig.loadIndex(dir+'/cards')
+	assert.equal(ig.data.order.length,4)
+	assert.ok(!JSON.stringify(ig.json('full')).includes('private'))
+	await ig.exportIndex({path:dir+'/merged'})
+	const merged = (await file.loadIndex(dir+'/merged'))[dir+'/merged']
+	assert.deepEqual(merged.bookmarked,[['b'],{}])
+	assert.ok(!JSON.stringify(merged).includes('private'))
+})
+
 for(const mode of ['explicit index directory', 'relative archive path']){
 	test('save to the same archive after opening by ' + mode, async t => {
 		const dir = await tempDir(t)

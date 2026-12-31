@@ -155,6 +155,20 @@ module.getLatestUpdaterVersion = function(){
 
 /*********************************************************************/
 
+// Legacy bookmarked.json holds [GIDs, BOOKMARKS_DATA]. No schema was
+// specified for the metadata inside that object. Keep it opaque, and
+// reject unsupported layouts before a save can replace them with {}.
+module.normalizeBookmarks = function(bookmarked=[]){
+	// The original loader accepted absent or null tuple members.
+	if(!Array.isArray(bookmarked) || bookmarked.length > 2){
+		throw new Error('Unsupported ImageGrid bookmark format') }
+	var ids = bookmarked[0] ?? []
+	var metadata = bookmarked[1] ?? {}
+	if(!Array.isArray(ids) || typeof metadata != 'object' || Array.isArray(metadata)){
+		throw new Error('Unsupported ImageGrid bookmark format') }
+	return [ids, metadata] }
+
+
 // Update data (JSON) to latest version...
 //
 // This is the main entry point in this module.
@@ -171,7 +185,10 @@ module.updateData = function(data, version, clean){
 	if(source == null){
 		source = Array.isArray(data.ribbons) && !data.order ? '1.0' : v }
 	source = String(source).replace(/^(\d+)$/, '$1.0')
-	if(!['1.0', '2.0', '3.0', '3.1'].includes(source) || source > v){
+	// Gen3 2.1–2.3 retained the same ribbon layout. They changed the
+	// ordering of marks and bookmarks and allowed a separate current.json
+	// (legacy/ui/data.js). The index loader handles those sidecars.
+	if(!['1.0', '2.0', '2.1', '2.2', '2.3', '3.0', '3.1'].includes(source) || source > v){
 		throw new Error('Unsupported ImageGrid data version: '+ source) }
 	data = {...data, version: source}
 	delete data.varsion

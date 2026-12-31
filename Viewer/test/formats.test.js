@@ -5,12 +5,34 @@ const fs = require('node:fs')
 
 const load = require('../cfg/requirejs')(require, path.resolve(__dirname, '..')).requirejs
 const {Data} = load('imagegrid/data')
+const formats = load('imagegrid/formats')
 
 test('a newer or unknown format cannot be silently rewritten as 3.1', () => {
-	for(const version of ['3.2', '3.10', '9.0', '10.0', 'future']){
+	for(const version of ['2.4', '3.2', '3.10', '9.0', '10.0', 'future']){
 		const source = {version, order: ['A', 'B']}
 		assert.throws(() => Data.fromJSON(source), /Unsupported ImageGrid data version/)
 		assert.equal(source.version, version)
+	}
+})
+
+test('Gen3 2.1 to 2.3 use the 2.0 ribbon converter once', () => {
+	for(const version of ['2.1','2.2','2.3']){
+		const source = {version, current:'b', order:['a','b'], ribbons:[['a'],['b']], base:1}
+		const converted = formats.updateData(source)
+		assert.equal(converted.version, '3.1')
+		assert.equal(converted.base, converted.ribbon_order[1])
+		assert.deepEqual(converted.ribbon_order.map(k => converted.ribbons[k]), source.ribbons)
+		assert.deepEqual(formats.updateData(converted), converted)
+		assert.equal(source.version, version)
+	}
+})
+
+test('bookmark conversion rejects unrecognized layouts without discarding fields', () => {
+	assert.deepEqual(formats.normalizeBookmarks([[],{}]), [[],{}])
+	assert.deepEqual(formats.normalizeBookmarks([null,null]), [[],{}])
+	assert.deepEqual(formats.normalizeBookmarks([['a']]), [['a'],{}])
+	for(const value of [null, {}, ['a', {}], [['a'], 1], [['a'], []], [['a'], {}, 'extra']]){
+		assert.throws(() => formats.normalizeBookmarks(value), /Unsupported ImageGrid bookmark format/)
 	}
 })
 

@@ -11,6 +11,7 @@ var actions = require('lib/actions')
 var features = require('lib/features')
 
 var core = require('features/core')
+var formats = require('imagegrid/formats')
 var widgets = require('features/ui-widgets')
 
 var browse = require('lib/widget/browse')
@@ -241,6 +242,23 @@ module.TagsEdit = core.ImageGridFeatures.Feature({
 				this.markChanged('images', gids)
 			}],
 
+		// Keep opaque bookmark data only in the owning archive and its
+		// recovery snapshot. The current-view JSON is also used for client
+		// exports, where even a visible bookmark may contain private notes.
+		['json',
+			function(res, mode){
+				if((mode == 'base' || mode == 'full') && this.__bookmark_metadata){
+					res.bookmark_metadata = JSON.parse(JSON.stringify(this.__bookmark_metadata)) } }],
+		['clear',
+			function(){ delete this.__bookmark_metadata }],
+		['load',
+			function(_, json, merge){
+				// Collection switches share the same archive. A merged index
+				// cannot attribute arbitrary metadata to remapped image IDs.
+				if(!merge){
+					this.__bookmark_metadata = json.location?.loaded?.length > 1 ?
+						null : json.bookmark_metadata } }],
+
 		// store .tags and .tags.marked / .tags.bookmark separately from .data...
 		//
 		// XXX see if this can be automated...
@@ -265,7 +283,7 @@ module.TagsEdit = core.ImageGridFeatures.Feature({
 				if(changes === true || changes.bookmarked){
 					res.index.bookmarked = [
 						(res.raw.data.tags.tags || {}).bookmark || [],
-						{},
+						res.raw.bookmark_metadata || {},
 					]
 				}
 
@@ -287,8 +305,11 @@ module.TagsEdit = core.ImageGridFeatures.Feature({
 		// merge in marked and bookmark tags...
 		['prepareIndexForLoad',
 			function(res, json){
+				var [ids, metadata] = formats.normalizeBookmarks(json.bookmarked)
 				res.data.tag('marked', json.marked || [])
-				res.data.tag('bookmark', json.bookmarked ? json.bookmarked[0] : [])
+				res.data.tag('bookmark', ids)
+				if(Object.keys(metadata).length){
+					res.bookmark_metadata = metadata }
 			}],
 		['load',
 			function(){

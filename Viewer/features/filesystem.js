@@ -1687,7 +1687,7 @@ var FileSystemSaveHistoryUIActions = actions.Actions({
 										// auto save...
 										if(that.changes !== false
 												&& !that.location.historic){
-											that.unsaved_index = that.json()
+											that.unsaved_index = that.json('full')
 										}
 
 										that.loadIndex(that.location.path, d)
@@ -2322,9 +2322,10 @@ var FileSystemWriterActions = actions.Actions({
 				if(this.location !== location){
 					throw new Error('Archive changed while waiting to save') } }
 
-			// A full restore must include unopened selections at the chosen
-			// date. Otherwise a newer collection can leak into the new tip.
-			if(location.from && (!local || location.historic || this.changes === true)){
+			// A recovery copy has no earlier collection files to inherit,
+			// even when the source was opened at its latest revision.
+			// Restoring history must pin unopened selections to that date.
+			if(!local || (location.from && (location.historic || this.changes === true))){
 				var pending = Object.entries(this.collections || {})
 					.filter(function([, state]){ return state?.path && !state.data })
 				if(pending.length){
