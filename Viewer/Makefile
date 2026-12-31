@@ -654,6 +654,12 @@ includeNodeModules = \
 PACK_MINIMAL = \
 	$(BUILD_DIR)/$(APP_NAME)/ \
 	$(call includeNodeModules,$(INCLUDE_NODE_MODULES))
+# Only executable helpers go into the desktop app. A work directory can
+# also contain shoots, pending transfers and private archive metadata.
+ARCHIVE_WORK := ../Archive/media/img/my/work
+ARCHIVE_TOOLS := ../Archive/media/tree.cjs $(addprefix $(ARCHIVE_WORK)/,\
+	sync-flash.cjs transfer.cjs process-archive.cjs compress-archive.cjs update-exif.cjs)
+
 PACK_FULL = \
 	$(BUILD_DIR)/$(APP_NAME)/ \
 	$(BUILD_DIR)/$(APP_NAME)/$(NODE_DIR)
@@ -662,7 +668,7 @@ PACK_FULL = \
 # build data...
 # NOTE: this depends on lots of stuff so as to be updated in case any of
 # 	the dependencies are touched...
-$(BUILD_INFO): Makefile $(CSS_FILES) $(NODE_DIR) $(PROJECT_FILES) \
+$(BUILD_INFO): Makefile $(ARCHIVE_TOOLS) $(CSS_FILES) $(NODE_DIR) $(PROJECT_FILES) \
 		$(JS_FILES) $(HTML_FILES)
 	$(MD) "$(@D)"
 	@echo "Build info:"
@@ -797,7 +803,9 @@ $(TARGET_DIR)/$(ELECTRON_DIST):
 # 	...should we bakup the original package.json???
 #$(BUILD_DIR)/app.asar:
 #	make check $(PACK_FULL)
-$(BUILD_DIR)/app.asar: $(PACK_FULL) Makefile
+$(BUILD_DIR)/app.asar: $(PACK_FULL) Makefile $(ARCHIVE_TOOLS)
+	$(MD) "$(BUILD_DIR)/$(APP_NAME)/archive"
+	cp $(ARCHIVE_TOOLS) "$(BUILD_DIR)/$(APP_NAME)/archive/"
 	# update package.json to start electron...
 	cd "$(BUILD_DIR)/$(APP_NAME)/" && \
 		$(SED) 's/"index.html"/"e.js"/' package.json > package.json.tmp \

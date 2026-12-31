@@ -6,6 +6,29 @@
 *
 **********************************************************************/
 
+// A worker launched with ELECTRON_RUN_AS_NODE includes the entry script.
+// ig-argv expects the packaged form without it when running inside app.asar.
+if(process.versions.electron && require.main === module &&
+		require('node:path').basename(__dirname) === 'app.asar'){
+	process.argv.splice(1,1)
+	global.ELECTRON_PACKAGED = true }
+
+var first = global.ELECTRON_PACKAGED ? 1 : 2
+if(process.argv[first] === 'archive'){
+	// Archive paths and options belong to the drive tools. Keep their parser
+	// independent of the Viewer action loader, including on a card-only copy.
+	var desktop = process.versions.electron && process.type === 'browser'
+	function done(status){
+		process.exitCode = status
+		if(desktop){ require('electron').app.exit(status) } }
+	require('./archive.js')(process.argv.slice(first+1)).then(
+		() => done(0),
+		err => {
+			console.error('Archive:', err.message || err)
+			done(1) })
+	return }
+
+
 //var DEBUG = DEBUG != null ? DEBUG : true
 
 // Global scope pollution test...

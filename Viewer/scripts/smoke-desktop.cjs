@@ -49,6 +49,7 @@ async function test(){
 		app?.process().kill('SIGKILL')
 		process.exit(1) }, 90000 + (Number(process.env.IG_SOAK_SECONDS) || 0)*1000)
 	try {
+		require('./check-archive.cjs')(executablePath,args,home,env)
 		app = await _electron.launch({cwd, executablePath, args, env, timeout: 30000})
 		assert.ok(await app.evaluate(({app}) => app.isPackaged))
 		const userData = await app.evaluate(({app}) => app.getPath('userData'))

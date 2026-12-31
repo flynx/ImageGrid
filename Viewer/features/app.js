@@ -15,7 +15,7 @@ if(typeof(process) != 'undefined'){
 // Importing the Electron npm package in a CLI process can download the
 // desktop runtime. Only the renderer needs the native module here.
 var electron = typeof(process) != 'undefined'
-	&& process.versions.electron && requirejs('electron')
+	&& process.type === 'renderer' && process.versions.electron && requirejs('electron')
 
 if(electron && electron.ipcRenderer){
 	electron.ipcRenderer.on('full-screen-changed', function(event, enabled){
