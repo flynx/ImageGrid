@@ -17,6 +17,11 @@ if(typeof(process) != 'undefined'){
 var electron = typeof(process) != 'undefined'
 	&& process.versions.electron && requirejs('electron')
 
+if(electron && electron.ipcRenderer){
+	electron.ipcRenderer.on('full-screen-changed', function(event, enabled){
+		document.appFullScreen = enabled
+		document.body.classList.toggle('full-screen-mode', enabled) }) }
+
 var VERSION = require('version').version
 
 var actions = require('lib/actions')
@@ -637,8 +642,8 @@ var WindowedAppControlActions = actions.Actions({
 			} else {
 				var w = cfg.width || 800
 				var h = cfg.height || 600 
-				var x = cfg.x || (screen.width - w)/2
-				var y = cfg.y || (screen.height - h)/2
+				var x = cfg.x ?? (screen.width - w)/2
+				var y = cfg.y ?? (screen.height - h)/2
 
 				this.position = [x, y]
 				this.size = [w, h] } }],
@@ -670,16 +675,7 @@ module.WindowedAppControl = core.ImageGridFeatures.Feature({
 
 	actions: WindowedAppControlActions,
 
-	// XXX BUG: when running in electron:
-	// 			- loading this breaks the other buttons (menu, collections, ...)
-	// 			- .toggleFullScreen(..) works in an odd manner -- ok when 
-	// 				explicitly called or button pushed but in opposite manner 
-	// 				when F11 (FIXED?)
-	// 			- ready protocol breaks -- need to call .ready() to unstall 
-	// 				the viewer
-	// 		...does this all have anything to do with double init???
 	isApplicable: function(){ return this.runtime.desktop },
-	//isApplicable: function(){ return this.runtime.desktop && !this.runtime.electron },
 
 	// XXX show main window...
 	handlers: [
@@ -706,8 +702,8 @@ module.WindowedAppControl = core.ImageGridFeatures.Feature({
 					var H = screen.height
 					var w = cfg.width || Math.max(0.8 * W, 600)
 					var h = cfg.height || Math.max(0.8 * H, 400)
-					var x = cfg.x || (W - w)/2
-					var y = cfg.y || (H - h)/2
+					var x = cfg.x ?? (W - w)/2
+					var y = cfg.y ?? (H - h)/2
 
 					this.position = [x, y]
 					this.size = [w, h] }

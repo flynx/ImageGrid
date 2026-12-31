@@ -182,6 +182,12 @@ function createWindow(force=false){
 				SPLASH ?
 					'document.appSplashScreen = true'
 					: 'document.appSplashScreen = false') })
+	// On macOS a request can complete asynchronously. Window manager
+	// shortcuts can also change the state without sending a renderer IPC.
+	WIN.on('enter-full-screen', function(){
+		WIN.webContents.send('full-screen-changed', true) })
+	WIN.on('leave-full-screen', function(){
+		WIN.webContents.send('full-screen-changed', false) })
 	WIN.on('closed', 
 		function(){ WIN = null })
 
@@ -225,24 +231,34 @@ function start(){
 // Event handlers...
 
 // Window states...
-ipcMain.on('show', 
-	function(){ WIN && WIN.show() })
-ipcMain.on('hide', 
-	function(){ WIN && WIN.hide() })
+ipcMain.on('show', function(event){
+	if(!WIN || event.sender !== WIN.webContents){
+		return }
+	// Keep valid positions on secondary displays, including negative x.
+	// Recover a window whose saved monitor has been unplugged.
+	var bounds = WIN.getBounds()
+	var visible = electron.screen.getAllDisplays().some(function({workArea: area}){
+		return Math.min(bounds.x + bounds.width, area.x + area.width)
+				- Math.max(bounds.x, area.x) >= 64
+			&& Math.min(bounds.y + bounds.height, area.y + area.height)
+				- Math.max(bounds.y, area.y) >= 64 })
+	if(!visible && !WIN.isFullScreen()){
+		var area = electron.screen.getPrimaryDisplay().workArea
+		var width = Math.min(bounds.width, area.width)
+		var height = Math.min(bounds.height, area.height)
+		WIN.setBounds({width, height,
+			x: area.x + Math.floor((area.width - width)/2),
+			y: area.y + Math.floor((area.height - height)/2)}) }
+	WIN.show() })
+ipcMain.on('hide', function(event){
+	WIN && event.sender === WIN.webContents && WIN.hide() })
+ipcMain.on('minimize', function(event){
+	WIN && event.sender === WIN.webContents && WIN.minimize() })
 
-ipcMain.on('minimize', 
-	function(){ WIN && WIN.minimize() })
-
-ipcMain.on('enterFullScreen', 
-	function(){ 
-		if(WIN){
-			WIN.setFullScreen(true) 
-			WIN.webContents.executeJavaScript('document.appFullScreen = true') } })
-ipcMain.on('exitFullScreen', 
-	function(){ 
-		if(WIN){
-			WIN.setFullScreen(false)
-			WIN.webContents.executeJavaScript('document.appFullScreen = false') } })
+ipcMain.on('enterFullScreen', function(event){
+	WIN && event.sender === WIN.webContents && WIN.setFullScreen(true) })
+ipcMain.on('exitFullScreen', function(event){
+	WIN && event.sender === WIN.webContents && WIN.setFullScreen(false) })
 
 // Splash screen...
 ipcMain.on('openSplashScreen', 
