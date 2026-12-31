@@ -1539,10 +1539,10 @@ var BaseTagsPrototype = {
 	//
 	// XXX should this clone or do things in-place???
 	keep: function(...values){
-		values = normalizeSplit(values)
-		Object.entries(this.__index || {})
-			.forEach(function(e){
-				this.__index[e[0]] = e[1].intersect(values) })
+		var ids = new Set(normalizeSplit(values))
+		for(var members of Object.values(this.__index || {})){
+			for(var id of members){
+				if(!ids.has(id)){ members.delete(id) } } }
 		return this },
 	// Remove the given values...
 	//
@@ -1551,10 +1551,10 @@ var BaseTagsPrototype = {
 	// 		-> this
 	//
 	remove: function(...values){
-		values = normalizeSplit(values)
-		Object.entries(this.__index || {})
-			.forEach(function(e){
-				this.__index[e[0]] = e[1].subtract(values) })
+		var ids = new Set(normalizeSplit(values))
+		for(var members of Object.values(this.__index || {})){
+			for(var id of members){
+				if(ids.has(id)){ members.delete(id) } } }
 		return this },
 
 	// Get/set/remove tag definitions...

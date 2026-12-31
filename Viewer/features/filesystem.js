@@ -408,6 +408,10 @@ var FileSystemLoaderActions = actions.Actions({
 							force_full_save = true }
 
 						var part = that.prepareIndexForLoad(res[k], k)
+						// Older cropped exports could still reference excluded photos.
+						// Filter before joining, while each card owns its identifiers.
+						if(paths.length > 1){
+							part.data.tags?.keep(part.data.order) }
 
 						// load the first index...
 						if(index == null){
@@ -498,15 +502,8 @@ var FileSystemLoaderActions = actions.Actions({
 	//		NOTE: this is useful for finding previews for example by 
 	//			image name, e.g. .getPreviews('*' + ig.image[gid].name)
 	//
-	// NOTE: this will override image .preview and may change .path and
-	// 		.base_path...
-	// NOTE: if multiple sets of previews are located this will use the 
-	// 		last found and set image .base_path and .path accordingly...
-	//
-	// XXX should this accept a list of gids???
-	// XXX revise image .base_path and .path handling: should .base_path 
-	// 		and .path be set relative to .located.path or relative to 
-	// 		given path???
+	// Preview files belong to the index next to the original. A nested
+	// index can use the same GID for a different photograph.
 	getPreviews: ['- File/',
 		function(pattern, path, images){
 			var that = this
@@ -533,19 +530,9 @@ var FileSystemLoaderActions = actions.Actions({
 									pathlib.dirname(l) 
 									: l
 
-								// update .path and .base_path if they change...
-								if((that.location.loaded || []).length > 1
-										&& images[gid].base_path != base){
+								var owner = images[gid].base_path || that.location.path
+								if(!owner || pathlib.resolve(owner) != pathlib.resolve(base)){
 									return }
-								if(images[gid].base_path != base){
-									// XXX
-									console.warn('getPreviews(..): changing .base_path of image:', gid)
-
-									var rel = pathlib.relative(images[gid].base_path, base)
-
-									images[gid].path = pathlib.join(rel, images[gid].path) 
-									images[gid].base_path = base }
-
 								images[gid].preview = p[gid].preview 
 								// XXX should we check if things have changed???
 								images === that.images && that.markChanged('images', [gid]) } }) }
@@ -824,6 +811,12 @@ var FileSystemLoaderActions = actions.Actions({
 					var gids = imgs.keys()
 					checkScan()
 					var new_data = that.data.constructor.fromArray(gids)
+					// The old data is the second operand because new frames go
+					// first. Keep its saved sequences and ignore stale tag IDs.
+					for(var key of ['sort_method', 'sort_order', 'sort_cache']){
+						if(that.data[key] != null){
+							new_data[key] = structuredClone(that.data[key]) } }
+					that.data.tags?.keep(that.images.keys())
 
 					// prepend to index...
 					// NOTE: we are ignoring conflicts here as we are 
@@ -957,6 +950,15 @@ var FileSystemLoaderActions = actions.Actions({
 				for(var gid of gids){
 					delete this.images[gid] }
 				this.data.clear(gids)
+				this.data.tags?.remove(gids)
+				this.markChanged('tags').markChanged('marked').markChanged('bookmarked')
+				var removed = new Set(gids)
+				for(var key of ['sort_order', 'sort_cache']){
+					for(var name of Object.keys(this.data[key] || {})){
+						var order = this.data[key][name]
+						if(Array.isArray(order) && order.some(id => removed.has(id))){
+							this.data[key][name] = order.filter(id => !removed.has(id))
+							this.markChanged(key, [name]) } } }
 				this.markChanged('data').markChanged('images')
 				this.reload && this.reload(true)
 				logger && logger.emit('done', gids) }
@@ -2302,6 +2304,12 @@ var FileSystemWriterActions = actions.Actions({
 			for(var r in json.data.ribbons){
 				this.data.makeSparseImages(json.data.ribbons[r], gids) }
 			json.data.order = gids = gids.compact()
+			// Marks and bookmarks are also serialized from this tag map.
+			var visible = new Set(gids)
+			for(var map of [json.data.tags?.tags, json.data.sort_order, json.data.sort_cache]){
+				for(var key of Object.keys(map || {})){
+					if(Array.isArray(map[key])){
+						map[key] = map[key].filter(id => visible.has(id)) } } }
 			var images = json.images
 			json.images = {}
 			var conflicts = this.imageNameConflicts()
