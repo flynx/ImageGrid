@@ -133,3 +133,33 @@ test('resume refuses a hard link to an existing photo', unix, t => {
 	assert.match(sync('--resume',file(staging)).stderr,/Unexpected entry/)
 	assert.equal(read('vault/original.jpg'),'keep me')
 })
+
+test('process and compress a shoot by its original dash-prefixed folder name', unix, t => {
+	const {write,read,run} = fixture(t)
+	const shoot = '- 20261231.001 - Trip'
+	write(shoot+'/card/preview (RAW)/a.jpg','photo')
+	write(shoot+'/card/a.ARW','raw')
+	const result = run('process-archive','--skip-archive','--skip-cache','-c',shoot)
+	assert.equal(result.status,0,result.stderr)
+	assert.equal(read(shoot+'/preview (RAW)/a.jpg'),'photo')
+	const compressed = run('compress-archive','--gzip',shoot)
+	assert.equal(compressed.status,0,compressed.stderr)
+	assert.equal(read(shoot+'/card/a.ARW'),'raw')
+	assert.notEqual(run('process-archive','--skip-all','--typo').status,0)
+})
+
+test('gathering previews cannot append through a hard link to a previous log', unix, t => {
+	const {file,write,read,run} = fixture(t)
+	write('shoot/card/preview (RAW)/a.jpg','photo')
+	const log = 'shoot/.imagegrid-previews.jsonl'
+	const args = ['process-archive','--skip-archive','--skip-cache','-c','shoot']
+	assert.equal(run(...args).status,0)
+	fs.linkSync(file(log),file('snapshot.jsonl'))
+	const before = read('snapshot.jsonl')
+	write('shoot/card/preview (RAW)/b.jpg','new')
+	const result = run(...args)
+	assert.notEqual(result.status,0)
+	assert.match(result.stderr,/preview log/)
+	assert.equal(read('snapshot.jsonl'),before)
+	assert.deepEqual(fs.readdirSync(file('shoot/preview (RAW)')),['a.jpg'])
+})

@@ -27,9 +27,11 @@ function digest(data){
 // A changed source or an edited destination gets a fresh name on the next run.
 function collect(root, dir, sources){
 	const log = path.join(path.dirname(dir),'.imagegrid-previews.jsonl')
-	if(exists(log) && !exists(log).isFile()){ throw Error('Invalid preview log: '+log) }
+	const entry = exists(log)
+	if(entry && (!entry.isFile() || entry.nlink !== 1)){
+		throw Error('Invalid or linked preview log: '+log) }
 	const previous = new Map()
-	for(const line of (exists(log) ? fs.readFileSync(log,'utf8') : '').split('\n')){
+	for(const line of (entry ? fs.readFileSync(log,'utf8') : '').split('\n')){
 		if(!line){ continue }
 		const {source, name, hash} = JSON.parse(line)
 		if(typeof name !== 'string' || path.basename(name) !== name){ throw Error('Invalid name in '+log) }
@@ -146,7 +148,9 @@ function main(args){
 			case '--skip-cache': skipCache = true; break
 			case '--skip-all': skipArchive = skipPreviews = skipCache = true; break
 			default:
-				if(arg.startsWith('-') || root){ throw Error('Unexpected argument: '+arg) }
+				// sync-flash names shoots "- YYYYMMDD..." by default.
+				if(!arg || root || (arg.startsWith('-') && !arg.startsWith('- '))){
+					throw Error('Unexpected argument: '+arg) }
 				root = arg } }
 	root = fs.realpathSync(root || '.')
 	directory(root)

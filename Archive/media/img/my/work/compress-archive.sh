@@ -11,6 +11,7 @@ while (( $# )); do
 	-fs) mode=fs ;;
 	-ext|--ext) ext=${2:?Missing extension}; shift ;;
 	--) shift; break ;;
+	"- "*) break ;;
 	-*) echo "Unknown option: $1" >&2; exit 1 ;;
 	*) break ;;
 	esac
