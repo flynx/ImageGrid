@@ -349,12 +349,9 @@ GENERATED_FILES := \
 
 CSS_FILES := \
 	$(wildcard css/*.css)
-ROOT_JS_FILES := \
-	$(wildcard *.js) \
-	version.js
+ROOT_JS_FILES := $(sort $(wildcard *.js) $(GENERATED_JS_FILES))
 # NOTE: this is only used for make change/dependency tracking checking...
 JS_FILES := $(ROOT_JS_FILES) \
-	$(GENERATED_JS_FILES) \
 	$(wildcard $(CFG_DIR)/*.js) \
 	$(wildcard $(DOMAIN_DIR)/*.js) \
 	$(wildcard $(FEATURES_DIR)/*.js) \
