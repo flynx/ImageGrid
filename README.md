@@ -1,6 +1,6 @@
 # ImageGrid
 
-**A digital contact sheet for photographers.** Move left and right through a shoot. Lift the frames you want to see again into the row above. On the next pass, start there.
+**A digital contact sheet for photographers.** Build a sequence in one row while the rest of the shoot stays in view. Move a frame up to try it in the sequence, or back down to try another.
 
 [Download a test build for macOS, Windows or Linux](https://github.com/wotori/ImageGrid/pull/1) · [Open the ZIP](Viewer/doc/build-review.md) · [Save and recover an edit](Viewer/doc/index-guide.md)
 
@@ -8,26 +8,39 @@
 
 *Naples, 1944. Photographs by [Wayne Miller](https://www.magnumphotos.com/photographer/wayne-miller/), U.S. Navy. [Image sources](#photographs)*
 
-## Which picture comes next?
+## Two five-star photographs, one place in the sequence
 
-Start with the five boys in the red frame. There are two ways to move forward.
+You’re editing a three-picture spread for a photobook. The first and last photographs are on the top row. Two candidates for the middle have earned five stars each — the five boys in the red frame and the laughing boy just to their right.
 
-- Press <kbd>→</kbd> to see the laughing boy, the next photograph on this **ribbon**.
-- Press <kbd>)</kbd> from the same starting point to see the girl in the headscarf, the next photograph in the **full sequence**. She’s on the ribbon below.
+**Look at both versions. What do you notice first in the last photograph each time?**
 
-Each ribbon is a row you can browse on its own. Moving a photograph up or down keeps its place in the sequence. You can compare two picks that were a hundred frames apart, then go back to the moment just before either one.
+### A · Follow the smiles
 
-## From thirteen frames to three
+![Three photographs in ImageGrid. Two children face away, a laughing boy looks at the camera, and a smiling girl holds a baby.](Viewer/doc/images/naples-laughter.jpg)
 
-Look at the two photographs on the top ribbon. In each, one child holds another. Now look at the boys’ arms in the middle row.
+We start behind two children. Suddenly a boy looks straight at us, laughing. By the time we reach the last picture, our eyes go to the girl’s smile.
 
-Press <kbd>Shift</kbd> + <kbd>↑</kbd> to lift that group portrait. It slips between the two pictures above. Move up to their ribbon with <kbd>↑</kbd> and press <kbd>F2</kbd> to see it alone.
+### B · Follow the arms
 
-![The top ribbon in isolation. Two children walking arm in arm, five boys with arms around each other, and a girl holding a baby.](Viewer/doc/images/naples-selection.jpg)
+![The same opening and closing photographs with five boys standing shoulder to shoulder in the middle.](Viewer/doc/images/naples-selection.jpg)
 
-The same gesture now runs through all three photographs. Press <kbd>Esc</kbd> to bring the rest of the shoot back.
+Now look at the arms. Two children hold each other across the shoulders. The gesture stretches across a whole row of boys. In the last picture, the girl wraps her arms around the baby.
 
-You decide what each ribbon means. On the first pass, ask *Would I look at this again?* On the next, try *Which three belong together?* You can make that first choice long before you know what the finished series will look like.
+That’s photographic montage. **Change one frame and the same ending reads differently.** Stars tell you how much you like each photograph. A ribbon lets you see what it does between two others.
+
+## Try both edits on a ribbon
+
+Each row is a **ribbon**. In the [contact sheet above](#imagegrid), the top ribbon is the page you’re building. The middle ribbon keeps the alternatives in sight.
+
+1. **Try the laughing boy.** From the five boys, press <kbd>→</kbd>. Press <kbd>Shift</kbd> + <kbd>↑</kbd> to lift the laughing boy between the two pictures above. Press <kbd>↑</kbd> and then <kbd>F2</kbd> to see just that ribbon.
+2. **Swap the middle frame.** Press <kbd>Esc</kbd> to bring the other rows back. Select the laughing boy and press <kbd>Shift</kbd> + <kbd>↓</kbd>. Select the five boys and lift them with <kbd>Shift</kbd> + <kbd>↑</kbd>. Press <kbd>↑</kbd> and <kbd>F2</kbd> again to compare the result.
+
+Moving a frame vertically preserves its place in the full sequence. Press <kbd>Esc</kbd> to show all the ribbons again. Start on the five boys in version B and try two ways of moving forward.
+
+| From the five boys | Next photograph |
+| --- | --- |
+| <kbd>→</kbd> along your edit | The girl holding the baby |
+| <kbd>)</kbd> through the full sequence | The girl in the headscarf |
 
 ## Try it on a shoot
 
