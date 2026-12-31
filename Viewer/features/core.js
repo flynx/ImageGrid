@@ -2173,13 +2173,11 @@ var JournalActions = actions.Actions({
 		function(journal, filter){
 			var that = this
 			journal.forEach(function(e){
-				;(typeof(filter) == 'function'?
-						filter.call(that, e)
-						: true)
-					&& that
-						.focusImage(e.current)
-						// run action...
-						[e.action].apply(that, e.args) }) }],
+				if(typeof(filter) == 'function' && !filter.call(that, e)){ return }
+				that.focusImage(e.current)
+				var replay = that.getActionAttr(e.action, 'replay')
+				var run = () => that[e.action].apply(that, e.args)
+				replay ? replay.call(that, e, run) : run() }) }],
 
 	// XXX needs very careful revision...
 	// 		- should this be thread safe??? (likely not)

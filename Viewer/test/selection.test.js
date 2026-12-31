@@ -790,3 +790,32 @@ test('repeated imports preserve every source index even after uncropping',async 
         assert.equal(read.data.order.length,root===src ? 3 : 1)
     }
 })
+
+for(const side of ['above','below']){
+    test('Undo and Redo move only the original frames after importing '+side,async t=>{
+        const {ig,src}=await three(t)
+        const extra=path.dirname(src)+'/extra'
+        await jpeg(extra+'/04.jpg','green')
+        await jpeg(extra+'/05.jpg','blue')
+        ig.focusImage(ig.data.order[1])
+        ig.shiftImageLeft()
+        await ig.loadImagesAsRibbon(extra,side)
+        const layout=ig.data.ribbon_order.slice()
+        const previous=ig.data.order.slice()
+        const expected=side==='above' ? [['04','05'],['01','02','03']] : [['01','02','03'],['04','05']]
+        for(let i=0;i<3;i++){
+            ig.undo()
+            assert.deepEqual(ig.data.ribbon_order,layout)
+            assert.deepEqual(ribbonNames(ig),expected)
+            ig.redo()
+            assert.deepEqual(ig.data.ribbon_order,layout)
+            assert.deepEqual(ig.data.order,previous)
+        }
+        ig.undo()
+        const out=path.dirname(src)+'/output'
+        await ig.exportIndex({path:out})
+        const check=grid()
+        await check.loadIndex(out)
+        assert.deepEqual(ribbonNames(check),expected)
+    })
+}

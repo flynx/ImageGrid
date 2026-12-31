@@ -864,13 +864,17 @@ var undoVerticalShift = {
 		var data = this.data
 		for(var [ribbon, images] of entry.sources){
 			data.placeImage(images, ribbon, 'keep') }
-		// placeImage appends missing ribbons and clears all empty ones.
-		for(var [i, ribbon] of entry.ribbons.entries()){
+		// placeImage may append restored rows or remove empty ones.
+		// Only restore the order of rows that belonged to this edit.
+		// Ribbons imported afterwards keep their slots.
+		var original = new Set(entry.ribbons)
+		var i = 0
+		for(var ribbon of entry.ribbons){
 			if(!(ribbon in data.ribbons)){
 				data.ribbons[ribbon] = []
-				data.ribbon_order.splice(i, 0, ribbon)
-			} else if(data.ribbon_order[i] != ribbon){
-				data.shiftRibbon(ribbon, i) } }
+				data.ribbon_order.push(ribbon) } }
+		data.ribbon_order = data.ribbon_order.map(ribbon =>
+			original.has(ribbon) ? entry.ribbons[i++] : ribbon)
 		data.base = entry.base
 		this.shiftImage(entry.args[0] ?? entry.current)
 		this.reload && this.reload(true) },
@@ -884,6 +888,27 @@ var shiftHorizontally = function(offset){
 		var images = data.normalizeGIDs(target ?? data.current)
 		return images.length > 1
 			|| (images[0] != null && data.getImage(images[0], offset) != null) }
+
+	// Saved offsets apply only to frames that existed at the time.
+	// Keep later imports in their slots, including in the flat order.
+	function imported(data, entry){
+		var before = new Set(entry.ribbons)
+		var extra = data.ribbon_order.filter(r => !before.has(r))
+		return extra.length && new Set(extra.flatMap(r => data.getImages(r))) }
+
+	function keepSlots(order, added, original){
+		var i = 0
+		return order.map(id => added.has(id) ? id : original[i++]) }
+
+	function restorePositions(order, positions){
+		var moved = []
+		for(var pair of positions){
+			var i = order.indexOf(pair[0])
+			if(i >= 0){
+				order.splice(i, 1)
+				moved.push(pair) } }
+		for(var [gid, position] of moved){
+			order.splice(position, 0, gid) } }
 
 	return [{
 		mode: offset < 0 ? 'prevImage' : 'nextImage',
@@ -900,19 +925,33 @@ var shiftHorizontally = function(offset){
 			entry.sortMethod = this.data.sort_method
 			return true },
 		undo: function(entry){
-			var order = this.data.order
-			var moved = []
-			for(var pair of entry.positions){
-				var i = order.indexOf(pair[0])
-				if(i >= 0){
-					order.splice(i, 1)
-					moved.push(pair) } }
-			for(var [gid, position] of moved){
-				order.splice(position, 0, gid) }
-			this.data.updateImagePositions()
+			var data = this.data
+			var order = data.order
+			var added = imported(data, entry)
+			var original = added ? order.filter(id => !added.has(id)) : order
+			restorePositions(original, entry.positions)
+			if(added){ data.order = keepSlots(order, added, original) }
+			data.updateImagePositions()
 			this.shiftImageOrder(entry.args[0] ?? entry.current)
 			this.data.sort_method = entry.sortMethod
 			undoVerticalShift.undo.call(this, entry) },
+		replay: function(entry, run){
+			var data = this.data
+			if(editViews.get(entry)?.deref() !== data){ return run() }
+			var added = imported(data, entry)
+			if(!added){ return run() }
+			var order = data.order.slice()
+			var length = this.journal.length
+			run()
+			// Replay records the same move again, now with the extra
+			// ribbons present. Retain its pre-import coordinate system.
+			var recorded = this.journal[length]
+			if(recorded?.action === entry.action){
+				recorded.ribbons = entry.ribbons
+				recorded.positions = entry.positions }
+			data.order = keepSlots(order, added, data.order.filter(id => !added.has(id)))
+			data.updateImagePositions()
+			this.reload && this.reload(true) },
 	}, function(target){
 		if(!canMove(this.data, target)){
 			return }
