@@ -373,7 +373,8 @@ var FileSystemLoaderActions = actions.Actions({
 						// build the data from images...
 						if(res[k].data == null){
 							res[k].data = {
-								order: Object.keys(res[k].images),
+								order: Object.keys(res[k].images).filter(function(gid){
+									return gid != 'version' }),
 							} }
 
 						// prepare to do a full save if format version updated...
@@ -2150,7 +2151,10 @@ var FileSystemWriterActions = actions.Actions({
 					full_path,
 					index.date,
 					this.config['index-filename-template'],
-					logger, location.load == 'loadImages')
+					logger, {
+						createOnly: location.load == 'loadImages',
+						isCurrent: function(){ return that.__save_token === token },
+					})
 				// set hidden file attribute on Windows...
 				.then(function(){
 					;(process.platform == 'win32' 
@@ -2312,7 +2316,7 @@ var FileSystemWriterActions = actions.Actions({
 
 				var index = that.prepareIndexForWrite(json, true)
 				await file.writeIndex(index.index, index_path, index.date,
-					that.config['index-filename-template'], logger, true)
+					that.config['index-filename-template'], logger, {createOnly:true})
 				if(process.platform == 'win32'){
 					child_process.spawn('attrib', ['+h', index_path]) }
 			}).catch(function(err){

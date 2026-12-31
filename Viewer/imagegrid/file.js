@@ -309,13 +309,8 @@ function(list, from_date, logger){
 	Object.keys(dates)
 		.sort()
 		.reverse()
-		// skip dates before from_date...
-		// NOTE: from_date is included...
-		.filter(function(d){ 
-			return from_date ? 
-				d <= from_date 
-					|| d == 'root' 
-				: true })
+		// Undated base files are considered below, only if still needed.
+		.filter(function(d){ return d != 'root' && (!from_date || d <= from_date) })
 		.forEach(function(d){
 			dates[d]
 				.sort()
@@ -530,6 +525,12 @@ async function(path, index_dir, from_date, logger){
 				if(/-diff\.json$/.test(names[0])){
 					throw new Error('Missing base snapshot for '+ names[0]) }
 				var parts = await Promise.all(names.map(loadJSON))
+				// JSON null, arrays and scalars parse successfully. They cannot
+				// stand in for an image map, layout or a patch to a map.
+				if(keyword == 'data' || keyword == 'images' || parts.length > 1){
+					for(var [i, part] of parts.entries()){
+						if(!part || typeof part != 'object' || Array.isArray(part)){
+							throw new Error('Expected an object in '+ names[i]) } } }
 				var base = parts[0]
 				logger && logger.emit('loaded', keyword, names[0])
 				for(var i = 1; i < parts.length; i++){
@@ -662,7 +663,7 @@ module.saveTimestamp = function(){
 // created by this call may be rolled back, never an older snapshot.
 var writeIndex =
 module.writeIndex =
-async function(json, path, date, filename_tpl, logger, createOnly=false){
+async function(json, path, date, filename_tpl, logger, options={}){
 	logger = logger && logger.push('Index')
 	path = util.normalizePath(path)
 	filename_tpl = filename_tpl || FILENAME
@@ -677,13 +678,22 @@ async function(json, path, date, filename_tpl, logger, createOnly=false){
 	try {
 		await ensureDir(path)
 		var entries = await fse.readdir(path, {withFileTypes: true})
-		if(createOnly && hasSnapshot(entries)){
+		if(options.createOnly && hasSnapshot(entries)){
 			throw new Error('An index already exists in '+ path
 				+'. Use Load index to resume the edit or Export index to a new folder.') }
 		var pending = await unfinishedSave(path, entries)
 		if(pending){
 			throw unfinishedSaveError(path, pending) }
 		logger && logger.emit('path', path)
+		// Local timestamps can move backwards after travel, daylight saving
+		// or a clock reset. An older filename would be ignored on reopen.
+		// Superseded in-flight saves may still finish as history entries.
+		if(options.isCurrent && options.isCurrent()){
+			for(var entry of entries){
+				var stamp = /^(\d{14}(?:\d{3})?)-.*\.json$/.exec(entry.name)
+				if(stamp && stamp[1] > date){
+					throw new Error('A newer save '+ stamp[1] +' exists in '+ path
+						+'. Check the system clock or export to a new folder.') } } }
 		await fse.mkdir(staging)
 		created = true
 

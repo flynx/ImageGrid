@@ -10,7 +10,7 @@ When a folder already has an index, use **Load index** to resume editing. A fres
 
 The Viewer asks before discarding an edited selection on close. Changing folders and switching history entries can replace the active selection. Save first.
 
-Use one writer at a time, including the command line. Older versions timestamp saves to the second. New saves include milliseconds. If you switch back to an older version, work on a copy or wait until the next second before saving. An older save made in the same second can sort before its own starting point.
+Use one writer at a time, including the command line. If your local clock is behind the latest saved edit, ImageGrid refuses to record a new edit under an earlier date. Check the date and time zone or export to a fresh folder. Older versions timestamp saves to the second. New saves include milliseconds. If you switch back to an older version, work on a copy or wait until the next second before saving. An older save made in the same second can sort before its own starting point.
 
 ## Back up and restore
 

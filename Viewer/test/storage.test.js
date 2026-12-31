@@ -373,3 +373,47 @@ test('editing during the first folder save still permits a second save', async t
 	await ig.saveIndex()
 	assert.deepEqual((await file.loadIndex(dir))[dir].tags.tags.later, [ig.data.current])
 })
+
+test('a clock rollback cannot make an earlier edit look like a successful new save', async t => {
+	const dir = await tempDir(t)
+	const ig = grid(dir)
+	await ig.saveIndex()
+	ig.data.tag('later', ig.data.current)
+	ig.markChanged('tags')
+	const old = await fs.readdir(dir + '/.ImageGrid')
+	const clock = t.mock.method(file, 'saveTimestamp', () => '20000101000000000')
+	await assert.rejects(ig.saveIndex(), /clock/)
+	assert.ok(ig.changes)
+	assert.deepEqual(await fs.readdir(dir + '/.ImageGrid'), old)
+	clock.mock.restore()
+	await ig.saveIndex()
+	assert.deepEqual((await file.loadIndex(dir))[dir].tags.tags.later, [ig.data.current])
+})
+
+test('old undated snapshots are only read as a fallback for the same section', async t => {
+	const dir = await tempDir(t)
+	await saveParts(dir + '/.ImageGrid', {
+		'images.json':'{', [base]:'{"a":1}', 'tags.json':'{"a":["pick"]}',
+	})
+	assert.deepEqual((await file.loadIndex(dir))[dir], {images:{a:1}, tags:{a:['pick']}})
+})
+
+test('a broken section cannot silently drop images or rebuild the edit from filenames', async t => {
+	for(const [name, value] of [[update, 'null'], [update, '[]'], [base, 'false'], [date + '-data.json', 'null']]){
+		const dir = await tempDir(t)
+		await saveParts(dir + '/.ImageGrid', {[base]:'{"a":1}', [name]:value})
+		await assert.rejects(file.loadIndex(dir), err => {
+			assert.ok(err.message.includes(name))
+			return true
+		})
+	}
+})
+
+test('an images-only snapshot does not turn its format version into a photo', async t => {
+	const dir = await tempDir(t)
+	const ig = grid(dir)
+	const gid = ig.data.current
+	await file.writeIndex({images:ig.images.json()}, dir + '/.ImageGrid', date)
+	await ig.loadIndex(dir)
+	assert.deepEqual(ig.data.order, [gid])
+})
