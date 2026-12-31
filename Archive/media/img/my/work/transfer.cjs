@@ -77,7 +77,14 @@ function checkCards(parent, title, resume, verify){
 	return expected
 }
 
-function finish(shoot){
+// The shell keeps the verified receipt names across interactive prompts.
+// A new directory (even one with the same date and title) is a different shoot.
+function checkSession(known, expected){
+	if(known && known !== expected.slice().sort().join(',')){
+		throw Error('Active shoot changed. Restore the original cards and receipts before continuing.') }
+}
+
+function finish(shoot, known){
 	const parent = fs.realpathSync(shoot)
 	if(path.dirname(parent) !== fs.realpathSync('.') ||
 			!/^- \d{8}(?: - .*)?$/.test(path.basename(parent)) ||
@@ -90,12 +97,13 @@ function finish(shoot){
 	// even the first marker. A failed check leaves the session retryable.
 	const title = path.basename(parent).slice('- YYYYMMDD - '.length)
 	const expected = checkCards(parent,title,null,true)
+	checkSession(known, expected)
 	if(!expected.length){ throw Error('No verified cards in this session') }
 	for(const id of expected){ fs.rmdirSync(path.join(open,id)) }
 	fs.rmdirSync(open)
 }
 
-function transfer([src, method, multi, title, resume, session, last, interactive]){
+function transfer([src, method, multi, title, resume, session, last, interactive, known]){
 	src = fs.realpathSync(src)
 	const cwd = fs.realpathSync('.')
 	if(cwd === src || cwd.startsWith(src+path.sep) || src === path.parse(src).root){
@@ -105,14 +113,15 @@ function transfer([src, method, multi, title, resume, session, last, interactive
 	let date = [day.getFullYear(),day.getMonth()+1,day.getDate()].map(n=>String(n).padStart(2,'0')).join('')
 	const suffix = title ? ' - '+title : ''
 	let parent = cwd
+	let receipts
 	if(last && !multi && openShoot(cwd,suffix)){
 		throw Error('An open shoot with this title requires --multi --last') }
 	if(multi){
 		const open = openShoot(cwd,suffix)
 		// Reading the first card can fail after opening an empty session.
 		// A last-card command cannot establish that the earlier card existed.
-		if(last && (!open || !fs.readdirSync(open).some(n => n.startsWith('.ig-verified-')))){
-			throw Error('No open multi-card shoot. Check the drive and title before using --multi --last.') }
+		if((last || session) && (!open || !fs.readdirSync(open).some(n => n.startsWith('.ig-verified-')))){
+			throw Error('No open multi-card shoot. Check the drive and title before continuing.') }
 		parent = resume ? path.dirname(fs.realpathSync(resume))
 			: open || path.join(cwd,'- '+date+suffix)
 		if(path.dirname(parent) !== cwd || !/^- \d{8}/.test(path.basename(parent))
@@ -122,16 +131,19 @@ function transfer([src, method, multi, title, resume, session, last, interactive
 		if(src === parent || (resume && !path.basename(fs.realpathSync(resume)).startsWith('.ig-pending-'))){
 			throw Error('Invalid card or pending transfer') }
 		date = path.basename(parent).slice(2,10)
-		if(!exists(parent)){ fs.mkdirSync(parent) }
-		if(!exists(parent).isDirectory()){ throw Error('Invalid shoot directory: '+parent) }
+		if(!exists(parent) && !open && !resume){ fs.mkdirSync(parent) }
+		if(!exists(parent)?.isDirectory()){ throw Error('Invalid shoot directory: '+parent) }
 		// Record the open session before reading even the first source file.
 		const pending = path.join(parent,marker)
 		if(!exists(pending)){
+			if(open){ throw Error('Active shoot marker missing') }
 			if(!resume && fs.readdirSync(parent).length){
 				throw Error('Existing shoot is not open. Use a different title: '+parent) }
 			fs.mkdirSync(pending) }
 		if(!exists(pending).isDirectory()){ throw Error('Invalid shoot marker: '+pending) }
-		checkCards(parent,title,resume,last || interactive) }
+		receipts = checkCards(parent,title,resume,last || interactive)
+		checkSession(known, receipts)
+		if(session && !receipts.length){ throw Error('No verified cards in the active shoot') } }
 	const prefix = (multi ? '' : '- ')+date+'.'
 	const hash = fingerprint(src)
 	let target, staging
@@ -147,8 +159,6 @@ function transfer([src, method, multi, title, resume, session, last, interactive
 			throw Error('Card or shoot does not match pending transfer') }
 		target = path.join(parent,record.name)
 	} else {
-		if(!exists(parent)){ fs.mkdirSync(parent) }
-		if(!exists(parent).isDirectory()){ throw Error('Invalid shoot directory: '+parent) }
 		const pending = fs.readdirSync(parent).find(name=>name.startsWith('.ig-pending-'))
 		if(pending){ throw Error('Resolve the pending transfer with --resume '+path.join(parent,pending)) }
 		let n = 0
@@ -196,10 +206,14 @@ function transfer([src, method, multi, title, resume, session, last, interactive
 		fs.renameSync(copy,target) }
 	// Retain the completed record separately from the card.
 	fs.renameSync(staging,completed)
+	if(known !== undefined){
+		// Return the expected set from memory, never reconstruct it from
+		// a directory that may have disappeared during the copy.
+		console.log(multi ? [...new Set([...receipts,path.basename(completed)])].sort().join(',') : '') }
 	console.log(multi ? parent : target)
 }
 try {
-	if(process.argv[2] === '--finish'){ finish(process.argv[3]) }
+	if(process.argv[2] === '--finish'){ finish(process.argv[3], process.argv[4]) }
 	else { transfer(process.argv.slice(2)) }
 }
 catch(err){ console.error(err.message); process.exitCode = 1 }

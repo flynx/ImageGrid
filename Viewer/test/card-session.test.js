@@ -246,3 +246,33 @@ test('a failed first read leaves no verified card for --last to continue',unix,a
     assert.notEqual(result.status,0)
     assert.ok(!fs.existsSync(at('indexed')))
 })
+
+for(const fault of ['offline','empty replacement','different receipts']){
+    test('an interactive prompt cannot restart the shoot: '+fault,unix,async t=>{
+        const {at,run,write}=await fixture(t)
+        write('interrupt.cjs', [
+            "if(process.argv[1]?.endsWith('/transfer.cjs') && process.argv[7]){",
+            "    const fs=require('node:fs'), path=require('node:path')",
+            "    const dir=process.argv[7]",
+            "    fs.renameSync(dir,'offline')",
+            "    if(process.env.FAULT!=='offline'){",
+            "        fs.mkdirSync(path.join(dir,'.ig-multi-open'),{recursive:true})",
+            "        if(process.env.FAULT==='different receipts'){",
+            "            fs.cpSync('offline',dir,{recursive:true})",
+            "            const id=fs.readdirSync(path.join(dir,'.ig-multi-open'))[0]",
+            "            for(const base of [dir,path.join(dir,'.ig-multi-open')])",
+            "                fs.renameSync(path.join(base,id),path.join(base,'.ig-verified-Other'))",
+            "        }",
+            "    }",
+            "}"
+        ].join('\n'))
+        const result=run('sync-flash',['--interactive','--cp','--no-compress'],
+            './A\nTrip\ny\ny\n./B\nn\n',{NODE_OPTIONS:'--require="'+at('interrupt.cjs')+'"',FAULT:fault})
+        assert.notEqual(result.status,0,result.stdout)
+        assert.match(result.stderr,/No open multi-card shoot|Active shoot changed/)
+        assert.doesNotMatch(result.stdout,/Archive complete/)
+        assert.ok(!fs.existsSync(at('indexed')))
+        assert.ok(fs.existsSync(at('offline','.ig-multi-open')))
+        assert.ok(!fs.readdirSync(at()).some(n=>n.startsWith('- ')) || fault!=='offline')
+    })
+}

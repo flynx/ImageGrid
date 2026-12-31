@@ -7,6 +7,7 @@ multi=
 last=
 interactive=
 shoot=
+receipts=
 base=
 resume=
 compress=1
@@ -63,7 +64,9 @@ while true; do
 		done
 	fi
 	[[ -d $src ]] || { echo "Card directory not found: $drive" >&2; exit 1; }
-	shoot=$(node "$here/transfer.cjs" "$src" "$copy" "$multi" "$title" "$resume" "$shoot" "$last" "$interactive")
+	result=$(node "$here/transfer.cjs" "$src" "$copy" "$multi" "$title" "$resume" "$shoot" "$last" "$interactive" "$receipts")
+	receipts=${result%%$'\n'*}
+	shoot=${result#*$'\n'}
 	echo "Verified card in $shoot"
 	resume=
 	if [[ ! $multi || $last ]]; then break; fi
@@ -73,7 +76,7 @@ while true; do
 	drive=
 done
 
-if [[ $multi ]]; then node "$here/transfer.cjs" --finish "$shoot"; fi
+if [[ $multi ]]; then node "$here/transfer.cjs" --finish "$shoot" "$receipts"; fi
 args=()
 if [[ $multi || $last ]]; then args+=(-c); fi
 "$here/process-archive.sh" "${args[@]}" "$shoot"
