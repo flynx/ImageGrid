@@ -162,3 +162,18 @@ test('both EXIF readers report the orientation written by the packaged version o
 	assert.equal(require('exif-reader')(metadata.exif).image.Orientation, 6)
 	assert.equal(require('exifreader').load(photo).Orientation.value, 6)
 })
+
+test('sharp cache completion cannot mark a replacement archive dirty', async t => {
+	const {Sharp} = load('features/sharp')
+	const {ctx,filename} = fixture(t)
+	await require('sharp')({create:{width:40,height:30,channels:3,background:'red'}})
+		.jpeg().toFile(filename('jpg'))
+	ctx.config = {}
+	ctx.ribbons = {updateImage:t.mock.fn()}
+	const pending = Sharp.actions.cacheMetadata.func.call(ctx,'sync','a')
+	ctx.images.a = {}
+	await pending
+	assert.deepEqual(ctx.images.a,{})
+	assert.equal(ctx.markChanged.mock.callCount(),0)
+	assert.equal(ctx.ribbons.updateImage.mock.callCount(),0)
+})

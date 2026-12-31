@@ -859,8 +859,9 @@ var SharpActions = actions.Actions({
 				return sharp(that.getImagePath(gid))
 					.metadata()
 					.then(function(metadata){
-						// no metadata...
-						if(metadata == null){
+						// A late read belongs only to the original record. An
+						// archive switch can reuse the same gid during decoding.
+						if(metadata == null || that.images?.[gid] !== img){
 							return }
 
 						var o = normalizeOrientation(metadata.orientation)
