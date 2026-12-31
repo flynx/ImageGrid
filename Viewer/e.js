@@ -86,39 +86,36 @@ function createSplash(force=false){
 		protocol: 'file:',
 		slashes: true
 	}))
-	SPLASH.once('ready-to-show', function(){
-		this.webContents
-			// see if the splash screen is disabled...
-			.executeJavaScript('localStorage.disableSplashScreen')
-				.then(function(disabled){
-					// update version...
-					disabled
-						|| SPLASH.webContents
-							.executeJavaScript(
-								`document.getElementById("version").innerText = "${VERSION}"`)
-					// show/destroy..
-					disabled ?
-						SPLASH.destroy()
-						: SPLASH.show() }) })
-	SPLASH.on('closed', 
-		function(){ 
-			SPLASH = null 
-			WIN
-				&& WIN.webContents.executeJavaScript('document.appSplashScreen = false') })
+	// Closing and reopening the splash can race both the preference read
+	// and the timeout. Each callback belongs to this window only.
+	var splash = SPLASH
+	splash.once('ready-to-show', async function(){
+		try {
+			var disabled = await splash.webContents.executeJavaScript('localStorage.disableSplashScreen')
+			if(splash !== SPLASH || splash.isDestroyed()){
+				return }
+			if(disabled){
+				return splash.destroy() }
+			await splash.webContents.executeJavaScript(
+				`document.getElementById("version").innerText = ${JSON.stringify(VERSION)}`)
+			if(splash === SPLASH && !splash.isDestroyed()){
+				splash.show() }
+		} catch(err){
+			if(!splash.isDestroyed()){
+				console.error(err)
+				splash.destroy() } } })
+	splash.on('closed', function(){
+		if(splash === SPLASH){
+			SPLASH = null
+			WIN && WIN.webContents.executeJavaScript('document.appSplashScreen = false') } })
 
-	// handle main window state...
-	WIN
-		&& WIN.webContents.executeJavaScript('document.appSplashScreen = true')
+	WIN && WIN.webContents.executeJavaScript('document.appSplashScreen = true')
+	if(SPLASH_TIMEOUT){
+		setTimeout(function(){
+			if(!splash.isDestroyed()){
+				splash.destroy() } }, SPLASH_TIMEOUT) }
 
-	// auto-close splash...
-	SPLASH_TIMEOUT
-		&& setTimeout(
-			function(){
-				SPLASH 
-					&& SPLASH.destroy() }, 
-			SPLASH_TIMEOUT)
-
-	return SPLASH }
+	return splash }
 
 
 // Create main window...
@@ -201,7 +198,7 @@ function createWindow(force=false){
 	// handle env...
 	// devtools for different windows...
 	process.env.IMAGEGRID_DEBUG
-		&& WIN.openDevTools({mode: 'undocked'})
+		&& WIN.webContents.openDevTools({mode: 'undocked'})
 	// Force show window...
 	process.env.IMAGEGRID_FORCE_SHOW
 		&& WIN.show()
@@ -277,31 +274,21 @@ ipcMain.on('exitFullScreen', function(event){
 	fromViewer(event) && WIN.setFullScreen(false) })
 
 // Splash screen...
-ipcMain.on('openSplashScreen', 
-	function(){ 
-		SPLASH 
-			|| createSplash() })
-ipcMain.on('closeSplashScreen', 
-	function(){ 
-		// force this to run after this frame avoiding races...
-		setTimeout(
-			function(){ 
-				SPLASH 
-					&& SPLASH.destroy() }, 
-			10) })
+ipcMain.on('openSplashScreen', function(event){
+	fromViewer(event) && createSplash() })
+ipcMain.on('closeSplashScreen', function(event){
+	if(!fromViewer(event) || !SPLASH){
+		return }
+	var splash = SPLASH
+	setTimeout(function(){
+		if(!splash.isDestroyed()){
+			splash.destroy() } }, 10) })
 
 // DevTools...
-// XXX need to focus devtools here...
-// 		see: webContents.getAllWebContents()
-ipcMain.on('openDevTools', 
-	function(){ 
-		WIN
-			&& WIN.openDevTools({
-				mode: 'undocked',
-				activate: true,
-			}) })
-ipcMain.on('closeDevTools', 
-	function(){ WIN && WIN.closeDevTools() })
+ipcMain.on('openDevTools', function(event){
+	fromViewer(event) && WIN.webContents.openDevTools({mode: 'undocked', activate: true}) })
+ipcMain.on('closeDevTools', function(event){
+	fromViewer(event) && WIN.webContents.closeDevTools() })
 
 
 
