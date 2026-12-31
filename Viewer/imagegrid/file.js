@@ -37,6 +37,17 @@ var INDEX_DIR = '.ImageGrid'
 /*********************************************************************/
 // helpers...
 
+// The hidden attribute is cosmetic. A missing or disabled Windows utility
+// must never turn a completed index write into a failed import. Resolve it
+// from the OS directory, never from a camera folder or an unknown PATH.
+module.hideDirectory = function(dir){
+	if(process.platform !== 'win32' || !process.env.SystemRoot || !fs.existsSync(dir)){ return }
+	var attrib = pathlib.join(process.env.SystemRoot, 'System32', 'attrib.exe')
+	requirejs('child_process').execFile(attrib, ['+h', pathlib.resolve(dir)],
+		{windowsHide:true}, function(err){
+			if(err){ console.warn('Could not set the hidden attribute on '+dir+': '+err.message) } }) }
+
+
 // Skip nested indexes from tree...
 //
 var skipNested = 

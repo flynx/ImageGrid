@@ -10,7 +10,6 @@
 // XXX this should not be imported!!!
 // 		...something wrong with requirejs(..)
 if(typeof(process) != 'undefined'){
-	var child_process = requirejs('child_process')
 	var fse = requirejs('fs-extra')
 	var pathlib = requirejs('path')
 
@@ -2263,11 +2262,7 @@ var FileSystemWriterActions = actions.Actions({
 
 			fse.moveSync(path, backup_dir)
 
-			typeof(process) != 'undefined' 
-				&& (process.platform == 'win32' 
-					|| process.platform == 'win64')
-				&& child_process
-					.spawn('attrib', ['+h', backup_dir])
+			file.hideDirectory(backup_dir)
 			return backup_dir }],
 
 	// Save index...
@@ -2366,13 +2361,8 @@ var FileSystemWriterActions = actions.Actions({
 						createOnly: !local || location.load == 'loadImages',
 						isCurrent: function(){ return that.__save_token === token },
 					})
-				// set hidden file attribute on Windows...
 				.then(function(){
-					;(process.platform == 'win32' 
-							|| process.platform == 'win64')
-						&& child_process
-							.spawn('attrib', ['+h', full_path]) })
-				.then(function(){
+					file.hideDirectory(full_path)
 					// An older completion must not mark later edits as saved,
 					// or move a different session back to this save date.
 					if(!local){
@@ -2576,8 +2566,7 @@ var FileSystemWriterActions = actions.Actions({
 				var index = that.prepareIndexForWrite(json, true)
 				await file.writeIndex(index.index, index_path, index.date,
 					that.config['index-filename-template'], logger, {createOnly:true})
-				if(process.platform == 'win32'){
-					child_process.spawn('attrib', ['+h', index_path]) }
+				file.hideDirectory(index_path)
 			}).catch(function(err){
 				logger && logger.emit('error', err)
 				throw err }) }],

@@ -62,3 +62,23 @@ test('import two same-name JPEGs, index both copies and detect later changes',t 
 	// Whole-card receipts describe the pre-index tree. New files are changes.
 	assert.notEqual(run('verify',shoot).status,0)
 })
+
+test('a missing Windows hidden-attribute tool leaves the completed index usable',t => {
+	const home = temp(t)
+	const index = path.join(home,'.ImageGrid')
+	fs.mkdirSync(index)
+	fs.writeFileSync(path.join(index,'data.json'),'{}')
+	// Isolate platform detection and deliberately use a nonexistent System32.
+	const probe = `
+		const load = require('./cfg/requirejs')(require,process.cwd()).requirejs
+		const file = load('imagegrid/file')
+		process.env.SystemRoot = process.argv[1]
+		Object.defineProperty(process,'platform',{value:'win32'})
+		file.hideDirectory(require('node:path').join(process.argv[1],'.ImageGrid'))`
+	const res = spawnSync(process.execPath,['-e',probe,home],{
+		cwd:path.resolve(__dirname,'..'),encoding:'utf8',timeout:15000})
+	assert.ifError(res.error)
+	assert.equal(res.status,0,res.stderr)
+	assert.match(res.stderr,/Could not set the hidden attribute/)
+	assert.equal(fs.readFileSync(path.join(index,'data.json'),'utf8'),'{}')
+})

@@ -22,7 +22,6 @@ try{
 }
 
 if(typeof(process) != 'undefined'){
-	var cp = requirejs('child_process')
 	var fse = requirejs('fs-extra')
 	var pathlib = requirejs('path')
 	//var glob = requirejs('glob')
@@ -531,15 +530,8 @@ var SharpActions = actions.Actions({
 							// NOTE: this is done once per image...
 							// NOTE: we can't do this once per call as images can
 							// 		have different .base_path's...
-							set_hidden_attrib 
-								&& (process.platform == 'win32' 
-									|| process.platform == 'win64')
-								&& name.includes(index_dir)
-								&& cp.spawn('attrib', ['+h', 
-									pathlib.resolve(
-										base,
-										name.split(index_dir)[0], 
-										index_dir)]) 
+							if(set_hidden_attrib && process.platform == 'win32' && name.includes(index_dir)){
+								file.hideDirectory(pathlib.resolve(base, name.split(index_dir)[0], index_dir)) }
 							set_hidden_attrib = false
 
 							// NOTE: we are 'sync' here for several reasons, mainly because
@@ -712,12 +704,8 @@ var SharpActions = actions.Actions({
 							// NOTE: this is done once per image...
 							// NOTE: we can't do this once per call as images can
 							// 		have different .base_path's...
-							set_hidden_attrib 
-								&& (process.platform == 'win32' 
-									|| process.platform == 'win64')
-								&& target.includes(index_dir)
-								&& cp.spawn('attrib', ['+h', 
-									pathlib.join(target.split(index_dir)[0], index_dir)]) 
+							if(set_hidden_attrib && process.platform == 'win32' && target.includes(index_dir)){
+								file.hideDirectory(pathlib.join(target.split(index_dir)[0], index_dir)) }
 							set_hidden_attrib = false
 
 							// NOTE: we are 'sync' here for several reasons, mainly because
