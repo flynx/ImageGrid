@@ -31,6 +31,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # Record the reviewed commit in INFO, including for PR archives.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -74,6 +76,7 @@ jobs:
             test -f "$unpack/ig" || test -f "$unpack/ig.exe"
             resources="$unpack/resources"
           fi
+          tr -d '\r' < "$unpack/INFO" | grep -Fx "commit: $(git rev-parse HEAD)"
           test -s "$resources/app.asar"
           test -d "$resources/app.asar.unpacked/node_modules/@img"
           test ! -f "$resources/default_app.asar"
