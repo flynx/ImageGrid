@@ -150,3 +150,16 @@ test('macOS Command shortcuts follow the Viewer actions and survive reset', () =
 		process.platform === 'darwin' ? 'NEXT' : undefined)
 	assert.equal(keys.S, 'slideshowDialog')
 })
+
+test('native window deactivation pauses once even if Chromium also reports blur', () => {
+	const {ctx,win} = slideshow()
+	win.dispatchEvent(new Event('viewer-blur'))
+	assert.equal(ctx.timer,'paused')
+	win.dispatchEvent(new Event('blur'))
+	win.dispatchEvent(new Event('viewer-focus'))
+	assert.equal(ctx.timer,'running')
+	ctx.timer = 'paused'
+	win.dispatchEvent(new Event('viewer-blur'))
+	win.dispatchEvent(new Event('viewer-focus'))
+	assert.equal(ctx.timer,'paused')
+})

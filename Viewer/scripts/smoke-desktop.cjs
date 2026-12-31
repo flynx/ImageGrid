@@ -252,6 +252,9 @@ async function checkClientReview(app, viewer, dir){
 		.map(file => [file,fs.readFileSync(path.join(dir,file))])
 	const before = snapshot()
 	const session = await viewer.evaluate(() => [ig.current, ig.data.json(), ig.changes])
+	const nativeFocus = process.platform === 'darwin'
+	if(nativeFocus){
+		await viewer.evaluate(() => { ig.toggleSlideshow('on') }) }
 	const open = async () => {
 		const [child] = await Promise.all([
 			app.waitForEvent('window',{timeout:10000}),
@@ -266,6 +269,8 @@ async function checkClientReview(app, viewer, dir){
 		['undefined','undefined','undefined'])
 	assert.equal(await (await app.browserWindow(child)).evaluate(w =>
 		w.webContents.getLastWebPreferences().sandbox), true)
+	if(nativeFocus){
+		await viewer.waitForFunction(() => ig.toggleSlideshowTimer('?') === 'paused',null,{timeout:3500}) }
 	const original = await child.locator('#name').textContent()
 	await child.keyboard.press('Space')
 	await child.keyboard.press('ArrowRight')
@@ -279,6 +284,10 @@ async function checkClientReview(app, viewer, dir){
 	const closed = child.waitForEvent('close')
 	await child.keyboard.down('Escape').catch(err => { if(!child.isClosed()){ throw err } })
 	await closed
+	if(nativeFocus){
+		await viewer.waitForFunction(() => ig.toggleSlideshowTimer('?') === 'running',null,{timeout:3500})
+		await viewer.evaluate(() => { ig.toggleSlideshow('off') })
+		console.log('Native window activation paused and resumed playback') }
 	const reopened = await open()
 	assert.ok(await reopened.locator('#copy').isDisabled())
 	await reopened.close()

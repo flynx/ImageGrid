@@ -176,7 +176,12 @@ function createWindow(force=false){
 	// shortcuts can also change the state without sending a renderer IPC.
 	WIN.on('enter-full-screen', function(){
 		WIN.webContents.send('full-screen-changed', true) })
+	// The OS can deactivate a window while Chromium retains DOM focus.
+	WIN.on('blur', () => WIN && WIN.webContents.send('viewer-focus', false))
+	WIN.on('focus', () => WIN && WIN.webContents.send('viewer-focus', true))
+	WIN.on('restore', recoverWindow)
 	WIN.on('leave-full-screen', function(){
+		recoverWindow()
 		WIN.webContents.send('full-screen-changed', false) })
 	WIN.on('closed', 
 		function(){ WIN = null })
@@ -207,6 +212,8 @@ function createWindow(force=false){
 //
 function start(){
 	var _start = function(){
+		electron.screen.on('display-removed', recoverWindow)
+		electron.screen.on('display-metrics-changed', recoverWindow)
 		createSplash()
 		createWindow() }
 	// NOTE: by this time (arg parsing and stuff) the app may already 
@@ -275,9 +282,8 @@ ipcMain.on('client-review', function(event, items, start){
 })
 
 // Window states...
-ipcMain.on('show', function(event){
-	if(!fromViewer(event)){
-		return }
+function recoverWindow(){
+	if(!WIN || WIN.isDestroyed() || WIN.isMinimized() || WIN.isFullScreen()){ return }
 	// Keep valid positions on secondary displays, including negative x.
 	// Recover a window whose saved monitor has been unplugged.
 	var bounds = WIN.getBounds()
@@ -286,13 +292,19 @@ ipcMain.on('show', function(event){
 				- Math.max(bounds.x, area.x) >= 64
 			&& Math.min(bounds.y + bounds.height, area.y + area.height)
 				- Math.max(bounds.y, area.y) >= 64 })
-	if(!visible && !WIN.isFullScreen()){
+	if(!visible){
 		var area = electron.screen.getPrimaryDisplay().workArea
 		var width = Math.min(bounds.width, area.width)
 		var height = Math.min(bounds.height, area.height)
 		WIN.setBounds({width, height,
 			x: area.x + Math.floor((area.width - width)/2),
 			y: area.y + Math.floor((area.height - height)/2)}) }
+}
+
+ipcMain.on('show', function(event){
+	if(!fromViewer(event)){
+		return }
+	recoverWindow()
 	WIN.show() })
 ipcMain.on('hide', function(event){
 	fromViewer(event) && WIN.hide() })

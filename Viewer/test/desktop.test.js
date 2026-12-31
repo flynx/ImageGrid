@@ -8,6 +8,11 @@ const vm = require('node:vm')
 // Drive the main process with deterministic timers and no native windows.
 function desktop(){
 	const windows = []
+	const screen = Object.assign(new EventEmitter(),{
+		displays: [{workArea:{x:0,y:0,width:1280,height:800}}],
+		getAllDisplays(){ return this.displays },
+		getPrimaryDisplay(){ return this.displays[0] },
+	})
 	const timers = []
 	const ipcMain = new EventEmitter()
 	const app = Object.assign(new EventEmitter(), {isReady: () => true, isPackaged: true})
@@ -25,6 +30,10 @@ function desktop(){
 				closeDevTools: () => { this.tools = false },
 			})
 		}
+		getBounds(){ return this.bounds }
+		setBounds(bounds){ this.bounds = {...bounds} }
+		isFullScreen(){ return !!this.full }
+		isMinimized(){ return !!this.minimized }
 		setMenu(){}
 		loadURL(){}
 		show(){ this.visible = true }
@@ -41,7 +50,7 @@ function desktop(){
 		process: {env:{}, argv:['ig']},
 		setTimeout(fn, ms){ timers.push({fn, ms}) },
 		require(name){
-			if(name === 'electron'){ return {ipcMain, app, BrowserWindow} }
+			if(name === 'electron'){ return {ipcMain, app, BrowserWindow, screen} }
 			if(name === './version'){ return {version:'test'} }
 			return require(name)
 		},
@@ -53,7 +62,7 @@ function desktop(){
 	function send(name, source=sender, frame=source.mainFrame,...args){
 		ipcMain.emit(name, {sender:source, senderFrame:frame},...args)
 	}
-	return {windows, splash, viewer, send, timers}
+	return {windows, splash, viewer, send, timers, screen}
 }
 
 test('only the viewer main frame can control the splash and developer tools', () => {
@@ -119,4 +128,31 @@ test('only the viewer can open a sandboxed client review for local photos', () =
 	assert.equal(windows[2].options.webPreferences.nodeIntegration,false)
 	send('openDevTools',windows[2].webContents)
 	assert.ok(!viewer.tools)
+})
+
+test('unplugging a monitor recovers offscreen windows and respects fullscreen and minimize', () => {
+	const {viewer,screen,send} = desktop()
+	const secondary = {workArea:{x:-1920,y:0,width:1920,height:1080}}
+	const bounds = {x:-1900,y:50,width:1600,height:900}
+	screen.displays.push(secondary)
+	viewer.bounds = bounds
+	send('show')
+	assert.equal(viewer.bounds,bounds)
+	screen.displays.pop()
+	screen.emit('display-removed',{},secondary)
+	assert.deepEqual(viewer.bounds,{x:0,y:0,width:1280,height:800})
+	viewer.minimized = true
+	viewer.bounds = bounds
+	screen.emit('display-metrics-changed')
+	assert.equal(viewer.bounds,bounds)
+	viewer.minimized = false
+	viewer.emit('restore')
+	assert.equal(viewer.bounds.x,0)
+	viewer.full = true
+	viewer.bounds = bounds
+	screen.emit('display-removed')
+	assert.equal(viewer.bounds,bounds)
+	viewer.full = false
+	viewer.emit('leave-full-screen')
+	assert.equal(viewer.bounds.x,0)
 })

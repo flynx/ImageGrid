@@ -5,6 +5,10 @@ const path = require('node:path')
 const vm = require('node:vm')
 const {ipcRenderer} = require('electron')
 
+ipcRenderer.on('viewer-focus', (_, focused) => {
+	window.dispatchEvent(new Event(focused ? 'viewer-focus' : 'viewer-blur'))
+})
+
 ipcRenderer.on('viewer-state', (_, state) => {
 	for(const key of ['readyToShow','appSplashScreen','appDevTools']){
 		if(typeof state[key] === 'boolean'){ document[key] = state[key] } }

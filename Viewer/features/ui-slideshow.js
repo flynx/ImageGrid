@@ -360,12 +360,16 @@ module.Slideshow = core.ImageGridFeatures.Feature({
 
 				dom.on('click', toggle)
 				win.addEventListener('blur', blur)
+				win.addEventListener('viewer-blur', blur)
 				win.addEventListener('focus', focus)
+				win.addEventListener('viewer-focus', focus)
 				this.__stopSlideshowEvents = function(){
 					clearTimeout(debounce)
 					dom.off('click', toggle)
 					win.removeEventListener('blur', blur)
+					win.removeEventListener('viewer-blur', blur)
 					win.removeEventListener('focus', focus)
+					win.removeEventListener('viewer-focus', focus)
 					delete this.__stopSlideshowEvents } }],
 
 		// pause/resume slideshow on modal stuff...
