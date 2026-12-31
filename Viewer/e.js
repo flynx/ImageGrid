@@ -229,9 +229,26 @@ function start(){
 //---------------------------------------------------------------------
 // Event handlers...
 
+// A close event must be accepted or cancelled before beforeunload returns.
+// The renderer cannot supply dialog text, a file path or a command.
+function fromViewer(event){
+	return WIN && event.sender === WIN.webContents
+		&& event.senderFrame === WIN.webContents.mainFrame }
+
+ipcMain.on('confirmDiscard', function(event){
+	event.returnValue = !!fromViewer(event) && electron.dialog.showMessageBoxSync(WIN, {
+		type: 'warning',
+		message: 'Close ImageGrid and discard unsaved changes?',
+		detail: 'To keep your edits, continue editing and save the index first.',
+		buttons: ['Continue editing', 'Discard changes'],
+		defaultId: 0,
+		cancelId: 0,
+		noLink: true,
+	}) === 1 })
+
 // Window states...
 ipcMain.on('show', function(event){
-	if(!WIN || event.sender !== WIN.webContents){
+	if(!fromViewer(event)){
 		return }
 	// Keep valid positions on secondary displays, including negative x.
 	// Recover a window whose saved monitor has been unplugged.
@@ -250,14 +267,14 @@ ipcMain.on('show', function(event){
 			y: area.y + Math.floor((area.height - height)/2)}) }
 	WIN.show() })
 ipcMain.on('hide', function(event){
-	WIN && event.sender === WIN.webContents && WIN.hide() })
+	fromViewer(event) && WIN.hide() })
 ipcMain.on('minimize', function(event){
-	WIN && event.sender === WIN.webContents && WIN.minimize() })
+	fromViewer(event) && WIN.minimize() })
 
 ipcMain.on('enterFullScreen', function(event){
-	WIN && event.sender === WIN.webContents && WIN.setFullScreen(true) })
+	fromViewer(event) && WIN.setFullScreen(true) })
 ipcMain.on('exitFullScreen', function(event){
-	WIN && event.sender === WIN.webContents && WIN.setFullScreen(false) })
+	fromViewer(event) && WIN.setFullScreen(false) })
 
 // Splash screen...
 ipcMain.on('openSplashScreen', 

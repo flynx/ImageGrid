@@ -265,6 +265,14 @@ module.NWHost = core.ImageGridFeatures.Feature({
 //---------------------------------------------------------------------
 
 var ElectronHostActions = actions.Actions({
+	// Loading a new folder marks every photo for its first save.
+	// Avoid prompting on a fresh, untouched import or the startup screen.
+	confirmClose: ['- Window/',
+		function(){
+			var dirty = this.changes && this.data && this.data.order.length
+				&& (this.location?.load == 'loadIndex' || this.journalUnsaved?.length)
+			return !dirty || electron.ipcRenderer.sendSync('confirmDiscard') }],
+
 	// window stuff...
 	// XXX should this be nested in a .window object???
 	// XXX should these be props or methods???
@@ -596,10 +604,11 @@ var WindowedAppControlActions = actions.Actions({
 	},
 
 	close: ['File|Window/Close viewer',
-		function(){ 
-			this.stop()
-			window.close() 
-		}],
+		function(){
+			// Electron may cancel the native close. Stop only after confirmation.
+			if(!this.runtime.electron){
+				this.stop() }
+			window.close() }],
 
 	storeWindowGeometry: ['- Window/Store window state',
 		function(){

@@ -42,6 +42,15 @@ async function test(){
 			if(!page){ await delay(50) } }
 		assert.ok(page, 'The main window never opened')
 		await page.waitForFunction(() => window.ig && ig.isReady() && ig.ribbons && ig.data)
+		// Intercept only the native confirmation dialog in this test process.
+		// Cancel must leave the unsaved session running and able to save.
+		await app.evaluate(({dialog}) => {
+			globalThis.discardPrompts = 0
+			dialog.showMessageBoxSync = (win, options) => {
+				if(options.buttons?.[1] !== 'Discard changes'){
+					throw new Error(options.message) }
+				globalThis.discardPrompts++
+				return 0 } })
 		const result = await page.evaluate(async home => {
 			// Generate and decode all images with the packaged native module.
 			const sharp = requirejs('sharp')
@@ -54,9 +63,23 @@ async function test(){
 				await sharp({create: {width: 320, height: 240, channels: 3, background: color}})
 					.jpeg().toFile(path.join(dir, color + '.jpg')) }
 			await ig.loadImages(dir)
+			if(!ig.confirmClose()){
+				throw new Error('Unedited folders should close without prompting') }
 			const selected = ig.data.order[1]
 			ig.shiftImageUp(selected)
 			ig.data.tag('pick', selected)
+			ig.close()
+			return {dir, out, selected}
+		}, home)
+		for(let i = 0; i < 50 && !await app.evaluate(() => globalThis.discardPrompts); i++){
+			await delay(50) }
+		assert.equal(await app.evaluate(() => globalThis.discardPrompts), 1)
+		const reopened = await page.evaluate(async ({dir, out, selected}) => {
+			const fs = requirejs('fs')
+			const sharp = requirejs('sharp')
+			const path = requirejs('path')
+			if(!ig.isReady() || !ig.changes){
+				throw new Error('Cancel lost the unsaved session') }
 			await ig.saveIndex(dir)
 			ig.data.untag('pick', selected)
 			await ig.loadIndex(dir)
@@ -68,8 +91,8 @@ async function test(){
 			return [ig.data.order.length, ig.data.ribbon_order.length,
 				ig.data.getImages('first')[0] == selected,
 				ig.data.getTags(selected).includes('pick'), sizes]
-		}, home)
-		assert.deepEqual(result, [3, 2, true, true, [[160, 120], [160, 120], [160, 120]]])
+		}, result)
+		assert.deepEqual(reopened, [3, 2, true, true, [[160, 120], [160, 120], [160, 120]]])
 		// Exercise the real system clipboard on disposable hosted runners only.
 		// A local smoke run must leave the photographer's clipboard untouched.
 		if(process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted'){
@@ -92,6 +115,8 @@ async function test(){
 			console.log('Copied the rotated photo and its path') }
 		console.log('Desktop package verified on', process.platform, process.arch)
 	} finally {
+		// Do not strand a failed test behind the intercepted cancel response.
+		await app?.evaluate(({dialog}) => { dialog.showMessageBoxSync = () => 1 }).catch(() => {})
 		await app?.close()
 		clearTimeout(timeout)
 		fs.rmSync(home, {recursive: true, force: true, maxRetries: 5}) }

@@ -760,7 +760,13 @@ var LifeCycleActions = actions.Actions({
 
 			// electron...
 			} else if(runtime.electron){
-				$(window).on('beforeunload', stop)
+				this.__stop_handler = function(evt){
+					if(that.confirmClose && !that.confirmClose()){
+						evt.preventDefault()
+						evt.originalEvent.returnValue = false
+						return }
+					stop() }
+				$(window).on('beforeunload', this.__stop_handler)
 
 			// node...
 			} else if(runtime.node){
