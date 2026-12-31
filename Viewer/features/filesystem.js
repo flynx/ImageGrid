@@ -763,38 +763,30 @@ var FileSystemLoaderActions = actions.Actions({
 			logger = logger || this.logger
 			logger = logger && logger.push('Load images to ribbon')
 
-			return this.getImagesInPath(
-					path, 
-					that.config['image-file-read-stat'],
-					that.config['image-file-skip-previews'],
-					logger)
-				// load the data...
+			var checkScan = scanGuard(this)
+			return this.getImagesInPath(path, that.config['image-file-read-stat'], true, logger)
 				.then(function(imgs){
-					logger && logger.emit('loaded', imgs.keys()) 
-
-					that.clearLoaction()
-
+					checkScan()
+					if(!imgs.length){ return }
+					// Both the active archive and the scanned directory can
+					// have cached IDs for the very same relative filenames.
+					var fresh = freshImages(that.images)
+					imgs.forEach((gid, img) => fresh.add(img))
+					var gids = fresh.images.keys()
 					var d = that.data
-					var nd = data.Data.fromArray(imgs.keys())
-
 					var r = d.getRibbon()
-
-					// splice the order...
-					d.order.splice.apply(d.order, 
-						[d.order.indexOf(d.current)+1, 0]
-							.concat(nd.order))
-
-					// new ribbon and data...
+					var pos = d.order.indexOf(d.current) + 1
+					d.order = d.order.slice(0, pos).concat(gids, d.order.slice(pos))
 					var n = d.newRibbon(r, direction)
-					d.ribbons[n] = nd.ribbons[nd.ribbon_order[0]]
-
-					// sort elements within the new ribbon...
+					d.ribbons[n] = gids.slice()
 					d.updateImagePositions()
-
-					// join images...
-					that.images.join(imgs)
-
-					that.reload && that.reload(true) }) }],
+					that.images.join(fresh.images)
+					// This view now spans folders. Never save it over one input.
+					that.clearLoaction()
+					that.location.addedRibbon = true
+					that.markChanged('all')
+					that.reload && that.reload(true)
+					logger && logger.emit('loaded', gids) }) }],
 
 	// XXX revise logger...
 	// XXX revise alignment...

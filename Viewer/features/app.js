@@ -271,7 +271,7 @@ var ElectronHostActions = actions.Actions({
 		function(){
 			// Named orders and collections need not create undo entries.
 			// A collection can also be the only edit in an empty view.
-			var selection = Object.values(this.collections || {}).some(Boolean)
+			var selection = this.location?.addedRibbon || Object.values(this.collections || {}).some(Boolean)
 				|| Object.keys(this.data?.sort_order || {}).length > 0
 				|| this.data?.sort_method
 				|| (this.location?.load != 'loadIndex' &&

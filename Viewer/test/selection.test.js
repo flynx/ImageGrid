@@ -646,3 +646,77 @@ test('case-only rename retains the selected ID on insensitive volumes and distin
         assert.deepEqual(ig.data.getTags(second),[])
     }
 })
+
+for(const direction of ['above','below']){
+    test('new ribbon '+direction+' keeps same-name cards and their tags separate after export',async t=>{
+        const {src, root, out, cli} = await fixture(t)
+        const other = root+'/card'
+        await jpeg(src+'/frame.jpg','green')
+        await jpeg(other+'/frame.jpg','red')
+        cli('init='+other)
+        await fs.rename(other+'/frame.jpg',other+'/old.bak')
+        await jpeg(other+'/frame.jpg','blue')
+        const ig=grid()
+        await ig.loadImages(src)
+        const first=ig.current
+        ig.tag('selected',first)
+        await ig.loadImagesAsRibbon(other,direction)
+        const second=ig.data.order.find(id=>id!==first)
+        assert.ok(second)
+        assert.equal(ig.images.length,2)
+        assert.ok(ig.changes)
+        assert.equal(ig.data.getRibbonOrder(second),direction==='above'?0:1)
+        await ig.getPreviews('all',other+'/.ImageGrid')
+        await ig.exportIndex({path:out})
+        const fresh=grid()
+        await fresh.loadIndex(out)
+        assert.equal(fresh.data.order.length,2)
+        assert.deepEqual(fresh.data.getTags(second),[])
+        assert.ok(fresh.data.getTags(first).includes('selected'))
+        const rgb=async id=>sharp(path.resolve(out,fresh.images[id].path)).raw().toBuffer()
+        assert.ok((await rgb(first))[1]>115)
+        assert.ok((await rgb(second))[2]>240)
+    })
+}
+
+test('adding a ribbon cannot attach it to a different archive after an asynchronous scan',async t=>{
+    const {ig,src}=await three(t)
+    const other=path.dirname(src)+'/other'
+    await jpeg(other+'/one.jpg','blue')
+    const gate=Promise.withResolvers()
+    const started=Promise.withResolvers()
+    const glob=fs.glob
+    t.mock.method(fs,'glob',async function*(pattern,options){
+        if(options.cwd===other){ started.resolve(); await gate.promise }
+        yield* glob(pattern,options)
+    })
+    const pending=assert.rejects(ig.loadImagesAsRibbon(other,'below'),/changed during synchronization/)
+    await started.promise
+    try { await ig.loadImages(src) } finally { gate.resolve() }
+    await pending
+    assert.equal(ig.images.length,3)
+    assert.equal(ig.location.path,src)
+})
+
+test('only adding a nonempty ribbon detaches the saved location and prompts before close',async t=>{
+    const {ig,src}=await three(t)
+    await ig.saveIndex()
+    await ig.loadIndex(src)
+    const dir=path.dirname(src)+'/extra'
+    await fs.mkdir(dir)
+    await ig.loadImagesAsRibbon(dir)
+    assert.equal(ig.location.path,src)
+    assert.equal(ig.changes,false)
+    await jpeg(dir+'/01.jpg','blue')
+    await ig.loadImagesAsRibbon(dir)
+    assert.equal(ig.location.path,undefined)
+    ig.clearJournal()
+    const handler=load('features/app').ElectronHost.actions.confirmClose.func
+    const confirm=require('node:vm').runInNewContext('('+handler.toString()+')',{
+        electron:{ipcRenderer:{sendSync:()=>false}}
+    })
+    assert.equal(confirm.call(ig),false)
+    const fresh=grid()
+    await fresh.loadIndex(src)
+    assert.equal(fresh.data.order.length,3)
+})
