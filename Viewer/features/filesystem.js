@@ -303,6 +303,19 @@ async function findMissing(context, check_previews){
 	return changes }
 
 
+function removeFromView(view, gids, removed){
+	view.clear(gids)
+	view.tags?.remove(gids)
+	var changed = []
+	for(var key of ['sort_order', 'sort_cache']){
+		for(var name of Object.keys(view[key] || {})){
+			var order = view[key][name]
+			if(Array.isArray(order) && order.some(id => removed.has(id))){
+				view[key][name] = order.filter(id => !removed.has(id))
+				if(!changed.includes(key)){ changed.push(key) } } } }
+	return changed }
+
+
 // NOTE: this will also manage .location.from
 var FileSystemLoaderActions = actions.Actions({
 	config: {
@@ -734,7 +747,8 @@ var FileSystemLoaderActions = actions.Actions({
 		`,
 		{ locationSync: true,
 			mode: function(){ 
-				return ['loadIndex', 'loadImages'].includes(this.location.load) 
+				return !this.cropped && !this.collection
+					&& ['loadIndex', 'loadImages'].includes(this.location.load)
 					|| 'disabled' }, },
 		function(path, logger){
 			var that = this
@@ -748,6 +762,8 @@ var FileSystemLoaderActions = actions.Actions({
 			path = util.normalizePath(path)
 
 			var checkScan = scanGuard(this)
+			if(this.cropped || this.collection){
+				return Promise.reject(new Error('Synchronize from the full archive, outside a crop or collection')) }
 			// cache the loaded images...
 			var loaded = new Set(this.images
 				.map(function(gid, img){ 
@@ -757,13 +773,17 @@ var FileSystemLoaderActions = actions.Actions({
 			return this.getImagesInPath(
 					path, 
 					that.config['image-file-read-stat'],
-					that.config['image-file-skip-previews'],
+					true, // provisional scan IDs may belong to a deleted photo
 					logger)
 				// load the data...
 				.then(function(imgs){
 					checkScan()
 					var added = []
 					var skipped = []
+					var incoming = new images.Images()
+					// Generate fresh IDs without scanning the entire archive
+					// for each candidate. Check both image maps below.
+					var ids = new data.Data()
 					var progress = function(){
 						skipped.length > 0
 							&& logger.emit('skipped', skipped)
@@ -787,10 +807,16 @@ var FileSystemLoaderActions = actions.Actions({
 						// 		paths...
 						if(loaded.has(img.path) 
 								|| loaded.has(pathlib.normalize(img.path))){
-							delete imgs[gid] 
 							skipped.push(gid)
 						} else {
+							// A path and its directory position can both be reused.
+							// Leave retired IDs and their cached previews to history.
+							do { gid = ids.newGID() }
+							while(gid in that.images || gid in incoming)
+							img.id = gid
+							incoming[gid] = img
 							added.push(gid) } })
+					imgs = incoming
 
 					// finalize progress...
 					if(logger){
@@ -819,8 +845,6 @@ var FileSystemLoaderActions = actions.Actions({
 					that.data.tags?.keep(that.images.keys())
 
 					// prepend to index...
-					// NOTE: we are ignoring conflicts here as we are 
-					// 		generating the index ouselves...
 					var index = that.merge(
 							{ data: new_data, images: imgs }, 
 							that)
@@ -942,23 +966,41 @@ var FileSystemLoaderActions = actions.Actions({
 			logger = logger || this.logger
 			logger = logger && logger.push('Remove missing')
 			var checkScan = scanGuard(this)
+			if(this.cropped || this.collection){
+				throw new Error('Synchronize from the full archive, outside a crop or collection') }
 			var changes = await findMissing(this, false)
 			checkScan()
 			var gids = changes.map(function(change){ return change.gid })
 			if(gids.length){
+				// Read lazy collections before deleting anything. If one fails
+				// to load, leave the original selection intact.
+				var collections = Object.entries(this.collections || {})
+					.filter(([, state]) => state && (state.data || state.path))
+				for(var [title, state] of collections){
+					if(!state.data){
+						await this.collectionPathLoader(title, state)
+						checkScan() } }
+				for(var [title, state] of collections){
+					if(this.collections?.[title] !== state || !state.data){
+						throw new Error('Collection changed during synchronization. Please retry.') } }
 				logger && logger.emit('queued', gids)
+				var removed = new Set(gids)
+				for(var [title, state] of collections){
+					var changed = false
+					for(var view of [state.data, ...(state.crop_stack || [])]){
+						if(view.order.some(id => removed.has(id))){
+							removeFromView(view, gids, removed)
+							changed = true } }
+					if(changed){
+						for(var key of Object.keys(state.local_tags || {})){
+							state.local_tags[key] = [...state.local_tags[key]].filter(id => !removed.has(id)) }
+						this.markChanged('collections')
+						this.markChanged('collection: '+ JSON.stringify(state.gid || title)) } }
 				for(var gid of gids){
 					delete this.images[gid] }
-				this.data.clear(gids)
-				this.data.tags?.remove(gids)
+				var orders = removeFromView(this.data, gids, removed)
+				for(var key of orders){ this.markChanged(key) }
 				this.markChanged('tags').markChanged('marked').markChanged('bookmarked')
-				var removed = new Set(gids)
-				for(var key of ['sort_order', 'sort_cache']){
-					for(var name of Object.keys(this.data[key] || {})){
-						var order = this.data[key][name]
-						if(Array.isArray(order) && order.some(id => removed.has(id))){
-							this.data[key][name] = order.filter(id => !removed.has(id))
-							this.markChanged(key, [name]) } } }
 				this.markChanged('data').markChanged('images')
 				this.reload && this.reload(true)
 				logger && logger.emit('done', gids) }
