@@ -6,10 +6,10 @@ const {createHash} = require('node:crypto')
 const preview = 'preview (RAW)'
 const high = 'hi-res (RAW)'
 const exists = file => fs.lstatSync(file, {throwIfNoEntry:false})
-function directory(dir){
+function directory(dir,create=true){
 	const entry = exists(dir)
-	if(!entry){ fs.mkdirSync(dir) }
-	else if(!entry.isDirectory()){ throw Error('Expected a directory, not a link or file: '+dir) }
+	if(entry && !entry.isDirectory()){ throw Error('Expected a directory, not a link or file: '+dir) }
+	if(!entry && create){ fs.mkdirSync(dir) }
 	return dir
 }
 function numbered(name, i){
@@ -17,8 +17,17 @@ function numbered(name, i){
 	return i ? base+'_'+i+ext : name
 }
 function tool(cmd, args, cwd){
-	return execFileSync(cmd, args, {cwd, maxBuffer:128*1024*1024, stdio:['ignore','pipe','inherit']})
+	try {
+		return execFileSync(cmd, args, {cwd, maxBuffer:128*1024*1024, stdio:['ignore','pipe','inherit']})
+	} catch(err){
+		if(err.code !== 'ENOENT'){ throw err }
+		throw Error(cmd === 'exiftool'
+			? 'RAW extraction requires ExifTool on PATH. Use --jpeg to index camera JPEG folders instead.'
+			: cmd+' is missing from PATH. Use the Viewer archive CLI for built-in resizing.', {cause:err}) }
 }
+// Record shoot-relative paths in the same form on every platform. Keep a
+// literal backslash in a POSIX filename distinct from a directory separator.
+const portable = name => name.split(path.sep).join('/')
 function digest(data){
 	return createHash('sha256').update(data).digest('hex')
 }
@@ -47,8 +56,10 @@ function migratePreviewLog(log){
 	for(const line of (entry ? fs.readFileSync(log,'utf8') : '').split('\n')){
 		if(!line){ continue }
 		const {source, name, hash, input} = JSON.parse(line)
-		if(typeof name !== 'string' || path.basename(name) !== name){ throw Error('Invalid name in '+log) }
-		previous.set(source,{name,hash,input}) }
+		if(typeof name !== 'string' || path.basename(name) !== name ||
+				!name || name === '.' || name === '..' || typeof source !== 'string' || !source){
+			throw Error('Invalid preview entry in '+log) }
+		previous.set(portable(source),{name,hash,input}) }
 	return previous
 }
 
@@ -59,7 +70,7 @@ function collect(root, dir, sources){
 	const previous = migratePreviewLog(log)
 	for(const src of sources){
 		if(path.dirname(src) === dir){ continue }
-		const source = path.relative(root,src)
+		const source = portable(path.relative(root,src))
 		const data = fs.readFileSync(src)
 		const hash = digest(data)
 		const old = previous.get(source)
@@ -83,7 +94,7 @@ function migrateSourceFile(root, src, recorded){
 	const source = path.relative(root,src)
 	if(!source || path.isAbsolute(source) || source === '..' || source.startsWith('..'+path.sep)){
 		throw Error('Expected a RAW inside the shoot: '+src) }
-	if(recorded === source){ return source }
+	if(recorded === source || recorded === portable(source)){ return source }
 	if(typeof recorded !== 'string' || !recorded.startsWith('./') ||
 			recorded.split(/[\\/]/).includes('..')){ return null }
 	const relative = path.normalize(recorded)
@@ -114,8 +125,10 @@ function legacyPreviewHash(tmp, src, bytes){
 function extract(root, src, low){
 	const parent = path.dirname(src)
 	const base = parent === root ? root : path.dirname(parent)
-	const metadata = directory(path.join(base,'metadata'))
-	const output = directory(path.join(base,low ? high : preview))
+	// Missing ExifTool or a RAW with no embedded JPEG must not leave
+	// empty output directories in a freshly verified card copy.
+	const metadata = directory(path.join(base,'metadata'),false)
+	const output = directory(path.join(base,low ? high : preview),false)
 	const input = fileDigest(src)
 	const stem = path.parse(src).name
 	const source = path.relative(root,src)
@@ -142,6 +155,8 @@ function extract(root, src, low){
 		if(!bytes.length){ bytes = tool('exiftool',['-b','-PreviewImage',src]) }
 		if(!bytes.length){ throw Error('No embedded JPEG preview in '+src) }
 		// Copy metadata to a private intermediate file, never to an original.
+		directory(metadata)
+		directory(output)
 		const tmp = fs.mkdtempSync(path.join(output,'.extract-'))
 		try {
 			const image = path.join(tmp,'image.jpg')
@@ -150,7 +165,7 @@ function extract(root, src, low){
 			const hash = fileDigest(image)
 			if(!record){
 				const info = JSON.parse(tool('exiftool',['-j','-G',src]))
-				Object.assign(info[0],{SourceFile:source, ImageGridSourceSHA256:input,
+				Object.assign(info[0],{SourceFile:portable(source), ImageGridSourceSHA256:input,
 					ImageGridPreviewSHA256:hash})
 				if(fileDigest(src) !== input){ throw Error('RAW source changed during extraction: '+src) }
 				fs.writeFileSync(json,JSON.stringify(info,null,2)+'\n',{flag:'wx'})
@@ -170,7 +185,7 @@ function extract(root, src, low){
 
 // A legacy preview with the same basename may belong to another RAW.
 // Reuse only a recorded pair whose input and output still match.
-function resizeAll(folder){
+async function resizeAll(folder, sharp){
 	const parent = path.dirname(folder)
 	const log = path.join(parent,'.imagegrid-resizes.jsonl')
 	const previous = migratePreviewLog(log)
@@ -189,7 +204,13 @@ function resizeAll(folder){
 		const tmp = fs.mkdtempSync(path.join(dir,'.resize-'))
 		try {
 			const image = path.join(tmp,'image.jpg')
-			tool('vips',['thumbnail',src,image+'[Q=90]','900','--size','down'])
+			if(sharp){
+				await sharp(src).autoOrient().resize({
+					width:900, height:900, fit:'inside', withoutEnlargement:true,
+				}).withMetadata({orientation:1}).jpeg({quality:90}).toFile(image)
+			} else {
+				tool('vips',['thumbnail',src,image+'[Q=90]','900','--size','down']) }
+			if(fileDigest(src) !== input){ throw Error('Preview changed during resize: '+src) }
 			const hash = digest(fs.readFileSync(image))
 			fs.copyFileSync(image,out,fs.constants.COPYFILE_EXCL)
 			const time = fs.statSync(src).mtime
@@ -207,6 +228,16 @@ function checkTransfers(dir){
 			throw Error('Unfinished card transfer. Retry sync-flash.sh with --resume '+file) }
 		if(entry.isDirectory() && !entry.name.startsWith('.')){
 			checkTransfers(file) } }
+}
+
+// A retry may point at a single DCIM folder inside an unfinished shoot.
+// Scanning only its children would miss the parent’s session marker.
+function checkParents(root){
+	for(let dir = root; dir !== path.dirname(dir); dir = path.dirname(dir)){
+		if(/^\.(?:ig-|ImageGrid$)/i.test(path.basename(dir))){
+			throw Error('Cannot process an index or transfer directory: '+dir) }
+		if(dir !== root && exists(path.join(dir,'.ig-multi-open'))){
+			throw Error('Unfinished multi-card shoot: '+dir) } }
 }
 
 function* walk(dir, match){
@@ -228,18 +259,48 @@ function* photos(dirs){
 			if(/\.jpe?g$/i.test(name) && exists(file).isFile()){ yield file } } }
 }
 
-function main(args){
-	let common, low, skipArchive, skipPreviews, skipCache, root
+// Index each camera folder in place on the working copy. A merged preview
+// folder would require a second copy of every JPEG with new filenames.
+function* cameraFolders(dir){
+	let found = false
+	for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
+		const {name} = entry
+		const file = path.join(dir,name)
+		if(entry.isSymbolicLink() && (!name.startsWith('.') || /^\.ImageGrid$/i.test(name))){
+			throw Error('Cannot index linked camera content: '+file) }
+		if(name.startsWith('.')){ continue }
+		if(entry.isDirectory()){
+			if(![preview,high,'metadata'].includes(name)){ yield* cameraFolders(file) }
+		} else if(entry.isFile() && /\.jpe?g$/i.test(name)){
+			found = true } }
+	if(found){ yield dir }
+}
+
+function externalIndex(dir){
+	try { execFileSync('ig',['init',dir],{stdio:'inherit'}) }
+	catch(err){
+		if(err.code !== 'ENOENT'){ throw err }
+		execFileSync('buildcache',[dir],{stdio:'inherit',env:{...process.env,PYTHONIOENCODING:'UTF-8'}}) }
+}
+
+async function main(args, options={}){
+	const index = options.index || externalIndex
+	let common, low, skipArchive, skipPreviews, skipCache, root, jpeg
+	args = args.slice()
 	while(args.length){
 		const arg = args.shift()
 		switch(arg){
 			case '-h': case '--help':
-				console.log('Usage: process-archive.sh [-c | --common-previews RELATIVE_DIR] [-l | --low-res-previews] [--skip-archive] [--skip-previews] [--skip-cache] [--skip-all] [ARCHIVE_ROOT]')
+				console.log('Usage: process-archive.sh [--jpeg | RAW_OPTIONS] [ARCHIVE_ROOT]')
+				console.log('  --jpeg  Index each folder containing camera JPEGs without RAW processing')
+				console.log('  RAW_OPTIONS  [-c | --common-previews RELATIVE_DIR] [-l | --low-res-previews] [--skip-archive] [--skip-previews] [--skip-cache] [--skip-all]')
 				return
+			case '--jpeg': jpeg = true; break
 			case '-c': common = '.'; break
 			case '--common-previews':
 				common = args.shift()
-				if(!common || common.startsWith('-') || path.isAbsolute(common) || common.split(path.sep).includes('..')){
+				if(!common || common.startsWith('-') || path.win32.parse(common).root ||
+						common.split(/[\\/]/).includes('..')){
 					throw Error('Expected a relative preview directory inside the archive') }
 				break
 			case '-l': case '--low-res-previews': low = true; break
@@ -252,11 +313,25 @@ function main(args){
 				if(!arg || root || (arg.startsWith('-') && !arg.startsWith('- '))){
 					throw Error('Unexpected argument: '+arg) }
 				root = arg } }
+	if(jpeg && (common || low || skipArchive || skipPreviews || skipCache)){
+		throw Error('--jpeg cannot be combined with RAW processing options') }
+	// Only the original standalone RAW command defaults to the current
+	// directory. A missing path in the Viewer CLI must never index the cwd.
+	if(!root && (jpeg || options.index)){ throw Error('Expected a shoot directory for processing') }
 	root = fs.realpathSync(root || '.')
 	directory(root)
 	if(skipArchive && skipPreviews && skipCache){ return }
 	// Also guard a direct retry that bypasses sync-flash.sh.
+	checkParents(root)
 	checkTransfers(root)
+	if(jpeg){
+		// Check the complete list before starting the first index. An
+		// unreadable second card must not look like a one-card shoot.
+		const dirs = [...cameraFolders(root)]
+		if(!dirs.length){ throw Error('No camera JPEG folders found in '+root) }
+		for(const dir of dirs){ await index(dir) }
+		console.log('Indexed camera JPEG directories: '+dirs.length)
+		return }
 	if(!skipArchive){
 		let errors = 0
 		for(const src of [...walk(root)]){
@@ -264,11 +339,11 @@ function main(args){
 			catch(err){ console.error(src,err.message); errors++ } }
 		if(errors){ throw Error(errors+' file(s) could not be processed. Indexing stopped.') } }
 	if(!skipPreviews){
-		for(const dir of walk(root,high)){ resizeAll(dir) } }
+		for(const dir of walk(root,high)){ await resizeAll(dir,options.sharp) } }
 	let dirs = [...walk(root,preview)]
 	if(common && !skipPreviews){
 		let dir = root
-		for(const part of common.split(path.sep)){ dir = directory(path.join(dir,part)) }
+		for(const part of common.split(/[\\/]/)){ dir = directory(path.join(dir,part)) }
 		const dest = directory(path.join(dir,preview))
 		collect(root,dest,photos(dirs))
 		dirs = [dest] }
@@ -276,16 +351,12 @@ function main(args){
 		let indexed = 0
 		for(const dir of dirs){
 			if(photos([dir]).next().done){ continue }
-			try { execFileSync('ig',['init',dir],{stdio:'inherit'}) }
-			catch(err){
-				if(err.code !== 'ENOENT'){ throw err }
-				execFileSync('buildcache',[dir],{stdio:'inherit',env:{...process.env,PYTHONIOENCODING:'UTF-8'}}) }
+			await index(dir)
 			indexed++ }
 		if(!indexed){
 			console.warn('No RAW previews to index. No index was built. Open camera JPEG folders with Load images.') }
 		else { console.log('Indexed preview directories: '+indexed) } }
 }
-module.exports = {migrateSourceFile, migratePreviewLog}
+module.exports = {main, checkParents, checkTransfers, migrateSourceFile, migratePreviewLog}
 if(require.main === module){
-	try { main(process.argv.slice(2)) }
-	catch(err){ console.error(err.message); process.exitCode = 1 } }
+	main(process.argv.slice(2)).catch(err => { console.error(err.message); process.exitCode = 1 }) }
