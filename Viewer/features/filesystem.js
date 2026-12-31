@@ -166,7 +166,8 @@ var IndexFormatActions = actions.Actions({
 				//: null
 			changes = changes === null ? true : changes
 			return {
-				date: json.date || Date.timeStamp(),
+				date: json.date || (typeof(file) != 'undefined' ?
+					file.saveTimestamp() : Date.timeStamp(true)),
 				changes: changes,
 				raw: json,
 				index: {},

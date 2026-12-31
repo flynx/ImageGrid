@@ -129,3 +129,47 @@ test('empty directories and inaccessible index files cannot replace the active i
 	await assert.rejects(ig.loadIndex(dir), {code: 'EISDIR'})
 	assert.deepEqual(ig.data.json(), original)
 })
+
+test('a later file failing to publish rolls back only this save and permits retry', async t => {
+	const dir = await tempDir(t)
+	const old = {images:{a:1}, tags:{a:['favorite']}}
+	const next = {images:{a:2}, tags:{a:['changed']}}
+	await file.writeIndex(old, dir, date)
+	const fse = require('fs-extra')
+	const move = fse.move
+	let count = 0
+	const failure = t.mock.method(fse, 'move', async (...args) => {
+		if(++count == 2){
+			throw Object.assign(Error('no space left'), {code:'ENOSPC'})
+		}
+		return move(...args)
+	})
+	const logger = grid(dir).logger
+	await assert.rejects(file.writeIndex(next, dir, '20260102000000', null, logger), {code:'ENOSPC'})
+	assert.ok(!logger.events.includes('done'))
+	assert.ok(!logger.events.includes('written'))
+	assert.deepEqual((await file.loadIndex(dir, false))[dir], old)
+	failure.mock.restore()
+	await file.writeIndex(next, dir, '20260102000000')
+	assert.deepEqual((await file.loadIndex(dir, false))[dir], next)
+	assert.deepEqual((await file.loadIndex(dir, false, date))[dir], old)
+})
+
+test('interrupted publication is reported, and a complete earlier save still opens', async t => {
+	const dir = await tempDir(t)
+	const index = dir + '/.ImageGrid'
+	const old = {images:{a:1}, tags:{a:['favorite']}}
+	await file.writeIndex(old, index, date)
+	await fs.mkdir(index + '/.saving-20260102000000')
+	await fs.writeFile(index + '/20260102000000-images.json', '{"a":2}')
+	await assert.rejects(file.loadIndex(dir), /Unfinished save 20260102000000/)
+	assert.ok((await file.loadSaveHistoryList(index))[date])
+	assert.deepEqual((await file.loadIndex(dir, null, date))[dir], old)
+})
+
+test('an explicit duplicate timestamp never overwrites an earlier save', async t => {
+	const dir = await tempDir(t)
+	await file.writeIndex({images:{a:1}}, dir, date)
+	await assert.rejects(file.writeIndex({images:{a:2}}, dir, date), {code:'EEXIST'})
+	assert.deepEqual((await file.loadIndex(dir, false))[dir].images, {a:1})
+})

@@ -162,14 +162,21 @@ function(func){
 					: resolve(res) }) }) } }
 
 var loadFile = denodeify(fse.readFile)
-var writeFile = denodeify(fse.writeFile)
 var ensureDir = denodeify(fse.ensureDir)
 
 
 // Read a literal index directory. Glob streams may silently skip a directory
 // on a read error or treat brackets in a photographer's path as a pattern.
-async function indexFiles(path){
+async function indexFiles(path, from_date, history=false){
 	var names = await fse.readdir(path)
+	// A process may have stopped while publishing an otherwise valid set
+	// of JSON files. An earlier save is still safe to open by date.
+	for(var name of names){
+		var pending = /^\.saving-(\d+)$/.exec(name)
+		if(!history && pending && (!from_date || pending[1] <= from_date)
+				&& names.some(function(file){ return file.startsWith(pending[1] +'-') })){
+			throw new Error('Unfinished save '+ pending[1] +' in '+ path
+				+'. Open an earlier save from history.') } }
 	return names
 		.filter(function(name){ return !name.startsWith('.') && name.endsWith('.json') })
 		.map(function(name){ return path +'/'+ name }) }
@@ -339,7 +346,7 @@ async function(path, index_dir, logger){
 	index_dir = index_dir || INDEX_DIR
 
 	if(pathlib.basename(path) == index_dir){
-		var data = groupByDate(await indexFiles(path))
+		var data = groupByDate(await indexFiles(path, null, true))
 		if(data.root && data.root.length){
 			var stat = await fse.stat(data.root[0])
 			data[stat.birthtime.getTimeStamp()] = data.root
@@ -469,7 +476,7 @@ async function(path, index_dir, from_date, logger){
 		// An explicit path may also be a collection or comments directory.
 		if(!index_dir || path == index_dir || path.endsWith('/'+ index_dir)){
 			logger && logger.emit('path', path)
-			var files = await indexFiles(path)
+			var files = await indexFiles(path, from_date)
 			var index = groupByKeyword(files, from_date, logger)
 			var data = {}
 			await Promise.all(Object.keys(index).map(async function(keyword){
@@ -602,69 +609,82 @@ function(){
 
 var FILENAME = '${DATE}-${KEYWORD}.${EXT}'
 
-// NOTE: keyword in index can take the form <path>/<keyword>, in which 
-// 		case the keyword will be saved to the <path>/<file-format>
-// 		NOTE: loadIndex(..) at this point will ignore sub-paths...
+// The existing timestamp reader supports both seconds and milliseconds.
+// Consecutive saves in a single clock tick must still have distinct names.
+var lastSave = 0
+module.saveTimestamp = function(){
+	lastSave = Math.max(Date.now(), lastSave + 1)
+	return new Date(lastSave).getTimeStamp(true) }
+
+// Prepare every file before publishing any part of a save. Only the files
+// created by this call may be rolled back, never an older snapshot.
 var writeIndex =
-module.writeIndex = 
-function(json, path, date, filename_tpl, logger){
-	logger = logger 
-		&& logger.push('Index')
-
-	// XXX get this from args/config...
-	var spaces = null
-
+module.writeIndex =
+async function(json, path, date, filename_tpl, logger){
+	logger = logger && logger.push('Index')
 	path = util.normalizePath(path)
-	filename_tpl = filename_tpl 
-		|| FILENAME
-	// XXX for some reason this gets the unpatched node.js Date, so we 
-	// 		get the patched date explicitly...
-	date = date || Date.timeStamp()
+	filename_tpl = filename_tpl || FILENAME
+	date = date || module.saveTimestamp()
+	if(/[\\/]/.test(date)){
+		throw new Error('Invalid save date: '+ date) }
 
+	var staging = path +'/.saving-'+ date
+	var created = false
 	var files = []
+	var published = []
+	try {
+		await ensureDir(path)
+		logger && logger.emit('path', path)
+		await fse.mkdir(staging)
+		created = true
 
-	// build the path if it does not exist...
-	return ensureDir(path)
-		.then(function(){
-			logger 
-				&& logger.emit('path', path)
+		for(var key of Object.keys(json)){
+			// A collection or comments keyword includes its subdirectory.
+			var parts = key.split(/[\\/]/g)
+			var keyword = parts.pop()
+			var name = filename_tpl
+				.replace('${DATE}', date)
+				.replace('${KEYWORD}', keyword)
+				.replace('${EXT}', 'json')
+			var file = pathlib.join(path, ...parts, name)
+			var relative = pathlib.relative(path, file)
+			if(relative == '..' || relative.startsWith('..'+ pathlib.sep)
+					|| pathlib.isAbsolute(relative)){
+				throw new Error('Invalid index file path: '+ file) }
+			await ensureDir(pathlib.dirname(file))
+			if(await fse.pathExists(file)){
+				var stat = await fse.lstat(file)
+				throw Object.assign(new Error('Index destination exists: '+ file),
+					{code: stat.isDirectory() ? 'EISDIR' : 'EEXIST', path: file}) }
 
-			// write files...
-			// NOTE: we are not doing this sequencilly as there will not
-			// 		be too many files...
-			return Promise
-				.all(Object.keys(json)
-					.map(function(keyword){
-						//var data = JSON.stringify(json[keyword])
-						var data = JSON.stringify(json[keyword], null, spaces)
+			logger && logger.emit('queued', file)
+			await fse.writeFile(pathlib.join(staging, String(files.length)),
+				JSON.stringify(json[key]), 'utf8')
+				.catch(function(err){
+					err.message = file +': '+ err.message
+					throw err })
+			files.push(file) }
 
-						// get the sub-path and keyword...
-						var sub_path = keyword.split(/[\\\/]/g)
-						keyword = sub_path.pop()
-						sub_path = sub_path.join('/')
+		for(var i = 0; i < files.length; i++){
+			await fse.move(pathlib.join(staging, String(i)), files[i])
+			published.push(files[i]) }
 
-						var file = path +'/'+ sub_path +'/'+ (filename_tpl
-							.replace('${DATE}', date)
-							.replace('${KEYWORD}', keyword)
-							.replace('${EXT}', 'json'))
-
-						return ensureDir(pathlib.dirname(file))
-							.then(function(){
-								files.push(file)
-
-								logger 
-									&& logger.emit('queued', file)
-
-								return writeFile(file, data, 'utf8')
-									.then(function(){
-										logger 
-											&& logger.emit('written', file) }) }) }))
-				.then(function(){
-					logger 
-					&& logger.emit('done', files) }) })
-		.catch(function(err){
-			logger && logger.emit('error', err)
-			throw err }) }
+		await fse.rmdir(staging)
+		created = false
+		if(logger){
+			files.forEach(function(file){ logger.emit('written', file) })
+			logger.emit('done', files) }
+	} catch(err){
+		if(created){
+			try {
+				for(var file of published){
+					await fse.unlink(file) }
+				await fse.remove(staging)
+			} catch(cleanup){
+				// Leave any staging directory visible to the recovery check.
+				err.message += '; could not roll back: '+ cleanup.message } }
+		logger && logger.emit('error', err)
+		throw err } }
 
 
 
