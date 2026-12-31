@@ -417,3 +417,39 @@ test('an images-only snapshot does not turn its format version into a photo', as
 	await ig.loadIndex(dir)
 	assert.deepEqual(ig.data.order, [gid])
 })
+
+test('legacy archives survive a full disk save and a second independent load', async t => {
+	const sample = JSON.parse((await fs.readFile(path.resolve(__dirname,
+		'../../legacy/ui (gen1)/images.js'), 'utf8')).replace(/^[^{]*/, ''))
+	const images = {a:{id:'a', path:'a.jpg'}, b:{id:'b', path:'b.jpg'}, c:{id:'c', path:'c.jpg'}}
+	const grouped = {version:'3.0', order:['c','b','a'], current:'c', base:'r',
+		ribbons:{r:['c']}, ribbon_order:['r'], groups:{c:['b','a']}, tags:{pick:['b']}}
+	for(const [name, data] of Object.entries({
+		original:sample, one:{...sample,version:'1.0'},
+		two:{version:'2.0', order:['a','b','c'], current:'b', ribbons:[['a'],['b','c']], base:1, tags:{pick:['b']}},
+		three:grouped, typo:{...grouped,version:undefined,varsion:'3.1',tags:{tags:grouped.tags}},
+		current:{...grouped,version:'3.1',tags:{tags:grouped.tags}},
+	})){
+		const root = await tempDir(t)
+		const src = root+'/source', dest = root+'/copy'
+		const parts = {data}
+		if(data.order){ parts.images = images }
+		await file.writeIndex(parts,src+'/.ImageGrid',date)
+		const first = grid(src)
+		await first.loadIndex(src)
+		assert.equal(first.images.keys().length,data.order ? 3 : 147,name)
+		assert.equal(first.current,data.current || data.position,name)
+		if(data.order){ assert.deepEqual(first.data.tags.values('pick'),['b'],name) }
+		const expected = first.data.json()
+		first.markChanged('all')
+		await first.saveIndex(dest)
+		const second = grid(dest)
+		await second.loadIndex(dest)
+		assert.deepEqual(second.data.json(),expected,name)
+		assert.deepEqual(second.images.keys().sort(),first.images.keys().sort(),name)
+		if(data.groups){
+			second.data.expandGroup('c')
+			assert.deepEqual(second.data.getImages(),['b','a'],name) }
+		assert.deepEqual((await file.loadIndex(src))[src].data,JSON.parse(JSON.stringify(data)),name)
+	}
+})

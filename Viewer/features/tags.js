@@ -281,7 +281,8 @@ module.TagsEdit = core.ImageGridFeatures.Feature({
 			function(json){
 				// NOTE: this is done before we build the data to let 
 				// 		Data handle format conversion...
-				json.data.tags = json.tags || {}
+				// Older archives kept tags inline. A separate tags snapshot wins.
+				json.data.tags = json.tags ?? json.data.tags ?? {}
 			}],
 		// merge in marked and bookmark tags...
 		['prepareIndexForLoad',
