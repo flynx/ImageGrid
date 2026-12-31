@@ -348,12 +348,15 @@ module.Slideshow = core.ImageGridFeatures.Feature({
 
 				// Listen on the window even when the viewer has never been clicked.
 				function blur(){
-					if(that.config['slideshow-pause-on-blur'] !== false
+					var pause = that.config['slideshow-pause-on-blur']
+					if(pause !== false && pause !== 'off'
 							&& that.toggleSlideshowTimer('?') == 'running'){
 						resume = true
 						that.toggleSlideshowTimer('paused') } }
 				function focus(){
-					if(resume){
+					// DOM focus can move between controls in a background
+					// window while another native window is still active.
+					if(resume && dom[0].ownerDocument.appWindowFocused !== false){
 						resume = false
 						that.toggleSlideshowTimer('?') == 'paused'
 							&& that.toggleSlideshowTimer('running') } }
@@ -363,6 +366,7 @@ module.Slideshow = core.ImageGridFeatures.Feature({
 				win.addEventListener('viewer-blur', blur)
 				win.addEventListener('focus', focus)
 				win.addEventListener('viewer-focus', focus)
+				if(dom[0].ownerDocument.appWindowFocused === false){ blur() }
 				this.__stopSlideshowEvents = function(){
 					clearTimeout(debounce)
 					dom.off('click', toggle)

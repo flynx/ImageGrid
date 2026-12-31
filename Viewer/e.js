@@ -167,6 +167,7 @@ function createWindow(force=false){
 	WIN.loadURL(url.pathToFileURL(path.join(__dirname, 'desktop.html')).href)
 
 	WIN.webContents.on('did-finish-load', function(){
+		WIN.webContents.send('viewer-focus', WIN.isFocused())
 		WIN.webContents.send('viewer-state', {
 			readyToShow: true,
 			appDevTools: WIN.webContents.isDevToolsOpened(),

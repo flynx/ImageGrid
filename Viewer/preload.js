@@ -6,6 +6,8 @@ const vm = require('node:vm')
 const {ipcRenderer} = require('electron')
 
 ipcRenderer.on('viewer-focus', (_, focused) => {
+	// The slideshow can be started after the window already lost focus.
+	document.appWindowFocused = focused
 	window.dispatchEvent(new Event(focused ? 'viewer-focus' : 'viewer-blur'))
 })
 

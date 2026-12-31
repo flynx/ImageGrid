@@ -184,3 +184,23 @@ test('repeating arrows do not eat a modifier change or a different physical key'
 	handle({code:'ArrowLeft',keyCode:0,shiftKey:false})
 	assert.deepEqual(seen,[['ArrowRight',true],['ArrowRight',false],['ArrowLeft',false]])
 })
+
+test('starting playback with an inactive native window pauses until real activation', () => {
+	const {ctx,win} = slideshow()
+	ctx.__stopSlideshowEvents()
+	ctx.dom[0].ownerDocument.appWindowFocused = false
+	toggle.call(ctx)
+	assert.equal(ctx.timer, 'paused')
+	win.dispatchEvent(new Event('focus'))
+	assert.equal(ctx.timer, 'paused')
+	ctx.dom[0].ownerDocument.appWindowFocused = true
+	win.dispatchEvent(new Event('viewer-focus'))
+	assert.equal(ctx.timer, 'running')
+})
+
+test('the pause-on-blur menu stores off as a string', () => {
+	const {ctx,win} = slideshow()
+	ctx.config['slideshow-pause-on-blur'] = 'off'
+	win.dispatchEvent(new Event('viewer-blur'))
+	assert.equal(ctx.timer, 'running')
+})

@@ -404,7 +404,15 @@ async function checkClientReview(app, viewer, dir){
 	assert.equal(await (await app.browserWindow(child)).evaluate(w =>
 		w.webContents.getLastWebPreferences().sandbox), true)
 	if(nativeFocus){
-		await viewer.waitForFunction(() => ig.toggleSlideshowTimer('?') === 'paused',null,{timeout:3500}) }
+		await viewer.waitForFunction(() => document.appWindowFocused === false
+			&& ig.toggleSlideshowTimer('?') === 'paused',null,{timeout:3500})
+		// Start playback after the native blur, with the editor still
+		// behind the client window. There is no second blur to wait for.
+		assert.equal(await viewer.evaluate(() => {
+			ig.toggleSlideshow('off')
+			ig.toggleSlideshow('on')
+			return ig.toggleSlideshowTimer('?')
+		}), 'paused') }
 	const original = await child.locator('#name').textContent()
 	await child.keyboard.press('Space')
 	await child.keyboard.press('ArrowRight')
@@ -419,7 +427,8 @@ async function checkClientReview(app, viewer, dir){
 	await child.keyboard.down('Escape').catch(err => { if(!child.isClosed()){ throw err } })
 	await closed
 	if(nativeFocus){
-		await viewer.waitForFunction(() => ig.toggleSlideshowTimer('?') === 'running',null,{timeout:3500})
+		await viewer.waitForFunction(() => document.appWindowFocused === true
+			&& ig.toggleSlideshowTimer('?') === 'running',null,{timeout:3500})
 		await viewer.evaluate(() => { ig.toggleSlideshow('off') })
 		console.log('Native window activation paused and resumed playback') }
 	const reopened = await open()
