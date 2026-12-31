@@ -376,9 +376,9 @@ var ElectronHostActions = actions.Actions({
 				return }
 			// Chromium accepts an image and a text alternative in one write.
 			// Retain the selected path even if focus changes while decoding.
-			var path = process.platform == 'win32' ?
-				preview.url.replace(/\//g, '\\')
-				: preview.url
+			var path = /^(?:data:|blob:|[a-z]+:\/\/)/i.test(preview.url) ?
+				preview.url
+				: pathlib.normalize(preview.url)
 			var copying = new Promise(function(resolve, reject){
 				img2canvas({...img, url: preview.url}, function(canvas){
 					canvas.toBlob(function(blob){
