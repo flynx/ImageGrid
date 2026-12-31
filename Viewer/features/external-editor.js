@@ -25,6 +25,30 @@ var browseWalk = require('lib/widget/browse-walk')
 
 
 /*********************************************************************/
+function editorArguments(template, file){
+	var args = []
+	var word = ''
+	var quote = null
+	var started = false
+	for(var char of template || '$PATH'){
+		if(quote){
+			if(char === quote){ quote = null }
+			else { word += char }
+		} else if(char === '"' || char === "'"){
+			quote = char
+			started = true
+		} else if(/\s/.test(char)){
+			if(started){ args.push(word) }
+			word = ''
+			started = false
+		} else {
+			word += char
+			started = true } }
+	if(quote){ throw new Error('Unclosed quote in editor arguments') }
+	if(started){ args.push(word) }
+	return args.map(arg => arg.replace(/\$(?:PATH|TARGET)\b/g, () => file)) }
+
+
 // External editor...
 // XXX need to get the resulting (edited) file and add it to the index...
 // XXX disable the remove button on "System default"
@@ -73,39 +97,27 @@ var ExternalEditorActions = actions.Actions({
 				return
 			}
 
-			// XXX
-			//var target = editor.target == '' ? 'Best preview' : editor.target
-
-			// get the path part...
-			//editor = editor.split(/\|/g).pop()
-			editor = (editor.path != '' ? '"'+ editor.path +'" ' : '')
-				+ ((editor.arguments == '' || !editor.arguments) ? '"$PATH"' : editor.arguments)
-
-			// get the image...
 			var img = this.images[this.data.getImage(image)]
+			if(!img?.path || /^(data|blob):/.test(img.path)){
+				throw new Error('Select a local image to open in an editor') }
+			var file = pathlib.resolve(img.base_path || this.location?.path || '.',img.path)
+			if(!editor.path){
+				if(this.runtime.electron){
+					return requirejs('electron').shell.openPath(file).then(function(message){
+						if(message){ throw new Error(message) } }) }
+				if(this.runtime.nw){
+					return nw.Shell.openItem(file) }
+				throw new Error('No desktop file handler available') }
 
-			if(img == null){
-				console.error('No image data')
-				return
-			}
-
-			// XXX get the correct type -- raw, preview, orig, ...
-
-			var full_path = img.base_path +'/'+ img.path
-
-			// XXX is this portable enough???
-			full_path = pathlib.normalize(full_path)
-
-			editor = editor
-				// XXX make '$' quotable....
-				.replace(/\$PATH/, full_path)
-				// XXX add other stuff???
-				
-			// do the actual running...
-			requirejs('child_process')
-				.exec(editor, function(err, res){
-					err && console.log('!!!', err)
+			// Tokenize the configured arguments before inserting the filename.
+			// Treat filenames literally, including spaces, quotes and dollar signs.
+			var args = editorArguments(editor.arguments, file)
+			return new Promise(function(resolve,reject){
+				var child = requirejs('child_process').spawn(editor.path,args,{
+					shell:false, stdio:'ignore', detached:true,
 				})
+				child.once('error',reject)
+				child.once('spawn',function(){ child.unref(); resolve() }) })
 		}],
 })
 

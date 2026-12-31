@@ -84,7 +84,7 @@ The desktop page has no Node integration. [Preload](../preload.js) runs the exis
 | [Drop](../features/ui-drag-n-drop.js) resolves local files in the renderer. [Reveal and copy](../features/app.js) use the shell and clipboard. | Resolve a dropped file in preload and return a handle. Reveal the associated file by handle. Keep clipboard writes tied to a user action. |
 | [Index reads and writes](../imagegrid/file.js) use Node filesystem access. | Scope a session to a selected directory. Expose history, load and save separately. Preserve staging, dated reads, retry and offline-drive errors. |
 | [Resize and preview](../features/sharp.js) load a native module. | Give a worker the selected source and output handles, with explicit size and orientation options. Verify the resulting pixels and error propagation. |
-| [External editors](../features/external-editor.js) interpolate a path into a configured shell command. | Use an approved editor and an argument array in the main process. Review existing command templates before changing profile compatibility. |
+| [External editors](../features/external-editor.js) use the system file handler or start a configured executable with an argument array. | Quotes group arguments. `$PATH` and `$TARGET` insert a literal file path. Existing shell pipelines and variable expansion are unsupported. Only configure trusted programs. |
 
 The [packaged test](../scripts/smoke-desktop.cjs) asserts isolation in the page, then drives the editor through a test-only main-process handle. To isolate the entire renderer process in a sandbox, the filesystem, CLI and native image modules would have to move to separate processes.
 
