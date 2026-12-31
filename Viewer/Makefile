@@ -11,7 +11,7 @@
 # 		- printf
 # 	- General
 #	 	- git
-# 		- nodejs / npm / npx
+# 		- nodejs / npm
 # 			also nodejs-legacy seems to be required in some 
 # 			contexts...
 # 		- wget
@@ -23,17 +23,12 @@
 # 				3.1 or a patched version of 3.0...
 # 				for more info and patch see: 
 # 					https://goo.gl/csQmQo
-# 	- Optional
-# 		- npm i -g electron electron-rebuild asar less 
-# 			needed only if running global versions of cli's,
-# 			will be maintained and used by npm/npx 
-# 			automatically in local ./node_modules...
 # 	- Windows
 # 		- MSVS -- to build native node modules (sharp) (optional?)
 #	- Linux
 #		- basic gcc toolchain (g++ for sharp)
 #	- macOS
-#		???
+#		- system sed or GNU sed
 #	- iOS
 # 	- Android
 # 	- web
@@ -44,7 +39,7 @@
 #
 #
 #
-## To check for buld/development dependencies that make can't install itself:
+## To check for build/development dependencies that make can't install itself:
 ##	$$ make check
 ##
 ## To setup the development environment:
@@ -53,13 +48,9 @@
 ## To do a default build use:
 ##	$$ make dist
 ##
-## In some cases making things directly starting from a clean directory
-## may either fail or use global version of a utility instead of the 
-## version specified for the app, if this happens first build the 
-## environment and then try again:
-##	$$ make dev
-##	...
-##	$$ make dist
+## With no node_modules, make installs the versions from package-lock.json.
+## For a clean development environment run npm ci first. Use Node.js
+## 22.12 or newer for @electron/rebuild. macOS can use its system sed.
 ##
 ## To print full list of user make targets use:
 ## 	$$ make help
@@ -225,41 +216,18 @@ FIRST_RUN := $(if $(filter node_modules,$(wildcard *)),,1)
 
 
 
-# NOTE: running things via npx can slow things down when running make on a 
-# 	clean repo...
-NPX := npx --yes
-
-
 # Warn user...
 _ := $(if $(FIRST_RUN), $(warning \
 	Missing ./node_modules/: Running make on a clean repository may take \
 	some time... ))
 
 
-# less...
-#
-LESSC := $(NPX) lessc
-
-
-# Electron...
-#
-# NOTE: Linux does not let an app run if some of the libs it is dynamically 
-# 	linked against are missing, this can happen if we try to run electron
-# 	on a non-GUI box (i.e. no gtk)...
-# 	...love the "statically" linked "dynamic" libs...
-# NOTE: I would rather use the $PATH but there seeems to be no way to 
-# 	change the env make already sees except for two ways:
-# 		1) wrap all the relevant commands in vars and use child 
-# 		   procs to access their paths (as is done below)
-# 		2) set path and launch a child make -- not sure how to 
-# 		   do this...
-# NOTE: on NixOS change this to electron or run make as:
-# 		$ ELECTRON=electron make run 
-#ELECTRON ?= electron
-ELECTRON ?= $(NPX) electron
-ELECTRON_REBUILD := $(NPX) electron-rebuild
-ASAR := $(NPX) asar
-ELECTRON_VERSION := $(strip $(shell $(ELECTRON) -v 2> /dev/null))
+# Read the locked version without starting a GUI or letting npx install
+# a different Electron on a clean checkout. Use ELECTRON=... for a local
+# runtime override (e.g. on NixOS). Packages always use the locked version.
+ELECTRON ?= ./node_modules/.bin/electron
+ASAR ?= ./node_modules/.bin/asar
+ELECTRON_VERSION := $(shell node -p '"v" + require("./package-lock.json").packages["node_modules/electron"].version')
 ELECTRON_DOWNOAD_URL ?= \
 	https://github.com/electron/electron/releases/download/$(ELECTRON_VERSION)
 ELECTRON_DIST ?= electron-$(ELECTRON_VERSION)-$(TARGET_OS)-$(ARCH).zip
@@ -294,7 +262,6 @@ else
 	ifeq ($(shell uname -s),Darwin)
 		TARGET_OS ?= darwin
 		NW_OS ?= osx
-		SED = gsed
 	endif
 
 	# set arch...
@@ -409,7 +376,7 @@ PATCHES := $(REQUREJS)
 # dependencies to check...
 #
 DEPENDENCIES_HELP = $(SED) grep printf 
-DEPENDENCIES_WEB = node npm npx
+DEPENDENCIES_WEB = node npm
 
 DEPENDENCIES = $(DEPENDENCIES_WEB) \
 	$(DEPENDENCIES_HELP) \
@@ -441,11 +408,12 @@ help:
 		if [ -z "$${help_line/'#'#[#-]*/}" ] ; then \
 			echo ; \
 			echo "$${help_line}" \
-				| $(SED) -e 's/#\+[- ]*//' \
-					-e 's/\s*\(...\|---\)\s*$$/:/'; \
+				| $(SED) -e 's/##*[- ]*//' \
+					-e 's/[[:space:]]*---[[:space:]]*$$/:/' \
+					-e 's/[[:space:]]*\.\.\.[[:space:]]*$$/:/'; \
 		elif [ -z "$${help_line/'#'*/}" ] ; then \
 			echo "$${help_line}" \
-				| $(SED) 's/#\+[- ]*//' ; \
+				| $(SED) 's/##*[- ]*//' ; \
 		else \
 			help_split=($$help_line) ; \
 			help_command=`echo $${help_split[0]} \
@@ -721,7 +689,7 @@ PACK_FULL = \
 # build data...
 # NOTE: this depends on lots of stuff so as to be updated in case any of
 # 	the dependencies are touched...
-$(BUILD_INFO): $(CSS_FILES) $(NODE_DIR) $(PROJECT_FILES) \
+$(BUILD_INFO): Makefile $(CSS_FILES) $(NODE_DIR) $(PROJECT_FILES) \
 		$(JS_FILES) $(HTML_FILES)
 	$(MD) "$(@D)"
 	@echo "Build info:"
@@ -745,36 +713,16 @@ $(BUILD_INFO): $(CSS_FILES) $(NODE_DIR) $(PROJECT_FILES) \
 			-e 's#\$$APP_PATH#$(APP_PATH)#' \
 			-e 's#\$$ICON_PATH#$(ICON_PATH)#' \
 			-e 's#\$$LAUNCHER#$(INSTALL_PATH)/$(APP_LAUNCHER)#' \
-		> $@
+		> "$@.tmp"
+	mv "$@.tmp" "$@"
 
 
 $(APP_NAME).desktop: App.desktop
 	mv $< $@
 
 
-# XXX might be a good idea to install directly to $(BUILD_DIR) so as not 
-# 	to mess up the current dir...
-# XXX need to make this arch/os specific for cross compiling...
-# XXX requirejs breaks here for some reason, breaking npm install and 
-# 	the build...
-#%/$(NODE_DIR): package.json
-#	$(MD) "$@"
-#	cp package*.json "$(@D)"
-#	cd "$*" ; \
-#		npm install ; \
-#		electron-rebuild
-#	@touch "$@"
-
-
-$(NODE_DIR): package.json
-	npm install \
-		--platform=$(TARGET_OS) \
-		--arch=$(ARCH)
-#	npm install
-#	# patch requirejs (see: NOTES)
-#	make patched-requirejs
-	# NOTE: this may break on some systems due to a dependency issue...
-#	$(ELECTRON_REBUILD)
+$(NODE_DIR): package.json package-lock.json
+	npm ci
 	@touch "$@"
 
 
@@ -876,14 +824,14 @@ $(TARGET_DIR)/$(ELECTRON_DIST):
 #	make check $(PACK_FULL)
 $(BUILD_DIR)/app.asar: $(PACK_FULL)
 	# update package.json to start electron...
-	cd "$(BUILD_DIR)/$(APP_NAME)/" ; \
-		$(SED) -i 's/"index.html"/"e.js"/g' package.json
+	cd "$(BUILD_DIR)/$(APP_NAME)/" && \
+		$(SED) 's/"index.html"/"e.js"/' package.json > package.json.tmp \
+		&& mv package.json.tmp package.json
 	# remove electron from the dist...
 	rm -rf "$(BUILD_DIR)/$(APP_NAME)/$(NODE_DIR)/electron"
-	cd "$(BUILD_DIR)" ; \
-		$(ASAR) p "$(APP_NAME)" app.asar \
-			--exclude-hidden \
-			--unpack-dir node_modules/sharp
+	$(ASAR) p "$(BUILD_DIR)/$(APP_NAME)" "$@" \
+		--exclude-hidden \
+		--unpack-dir node_modules/sharp
 
 
 # build the app dir...
