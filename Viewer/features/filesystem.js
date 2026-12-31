@@ -239,6 +239,18 @@ async function checkDirectory(path){
 		throw new Error('Not a directory: '+ path) }
 	await fse.access(path, fse.constants.R_OK) }
 
+// A scan belongs to the archive and collection that started it.
+// Validate immediately before mutating the model, after the last await.
+function scanGuard(context){
+	var location = context.location
+	var path = location.path
+	var images = context.images
+	var data = context.data
+	return function(){
+		if(context.location !== location || context.location.path !== path
+				|| context.images !== images || context.data !== data){
+			throw new Error('Archive changed during synchronization. Please retry.') } } }
+
 // Only a missing file in an accessible directory is a removal candidate.
 // Validate all sources before applying any changes, including on a linked
 // index where an unavailable drive could otherwise look like an empty one.
@@ -536,7 +548,7 @@ var FileSystemLoaderActions = actions.Actions({
 
 								images[gid].preview = p[gid].preview 
 								// XXX should we check if things have changed???
-								that.markChanged('images', [gid]) } }) }
+								images === that.images && that.markChanged('images', [gid]) } }) }
 					return images }) }],
 	// XXX indicate progress???
 	getAllPreviews: ['File/Update image preview list',
@@ -748,6 +760,7 @@ var FileSystemLoaderActions = actions.Actions({
 			logger = logger && logger.push('Load new images')
 			path = util.normalizePath(path)
 
+			var checkScan = scanGuard(this)
 			// cache the loaded images...
 			var loaded = new Set(this.images
 				.map(function(gid, img){ 
@@ -761,6 +774,7 @@ var FileSystemLoaderActions = actions.Actions({
 					logger)
 				// load the data...
 				.then(function(imgs){
+					checkScan()
 					var added = []
 					var skipped = []
 					var progress = function(){
@@ -808,6 +822,7 @@ var FileSystemLoaderActions = actions.Actions({
 					logger && logger.emit('queued', imgs)
 
 					var gids = imgs.keys()
+					checkScan()
 					var new_data = that.data.constructor.fromArray(gids)
 
 					// prepend to index...
@@ -821,6 +836,7 @@ var FileSystemLoaderActions = actions.Actions({
 					that.images = index.images
 					that.data = index.data
 					that.data.current = cur
+					that.markChanged('data').markChanged('images', gids)
 
 					that.reload && that.reload()
 
@@ -897,7 +913,9 @@ var FileSystemLoaderActions = actions.Actions({
 		async function(){
 			if((this.location.loaded || []).length > 1){
 				throw new Error('Check each source index separately') }
+			var checkScan = scanGuard(this)
 			var changes = await findMissing(this, true)
+			checkScan()
 			for(var change of changes){
 				var image = this.images[change.gid]
 				for(var size of change.previews){
@@ -906,7 +924,9 @@ var FileSystemLoaderActions = actions.Actions({
 					delete image.preview }
 				if(change.original){
 					delete image.path } }
-			return changes.map(function(change){ return change.gid }) }],
+			var gids = changes.map(function(change){ return change.gid })
+			if(gids.length){ this.markChanged('images', gids) }
+			return gids }],
 
 
 	// XXX should this take a path argument???
@@ -928,13 +948,17 @@ var FileSystemLoaderActions = actions.Actions({
 		async function(logger){
 			logger = logger || this.logger
 			logger = logger && logger.push('Remove missing')
+			var checkScan = scanGuard(this)
 			var changes = await findMissing(this, false)
+			checkScan()
 			var gids = changes.map(function(change){ return change.gid })
 			if(gids.length){
 				logger && logger.emit('queued', gids)
 				for(var gid of gids){
 					delete this.images[gid] }
 				this.data.clear(gids)
+				this.markChanged('data').markChanged('images')
+				this.reload && this.reload(true)
 				logger && logger.emit('done', gids) }
 			return gids }],
 
@@ -957,10 +981,15 @@ var FileSystemLoaderActions = actions.Actions({
 		async function(logger){
 			if((this.location.loaded || []).length > 1){
 				throw new Error('Synchronize each source index separately') }
-			if(this.location.load == 'loadIndex'){
-				await checkDirectory(pathlib.join(this.location.path, this.config['index-dir'])) }
-			// Do not edit the same order concurrently from two scans.
+			var location = this.location
+			var checkScan = scanGuard(this)
+			if(location.load == 'loadIndex'){
+				await checkDirectory(pathlib.join(location.path, this.config['index-dir'])) }
+			checkScan()
 			var added = await this.loadNewImages()
+			// Adding new photos can replace the data and image objects.
+			if(this.location !== location){
+				throw new Error('Archive changed during synchronization. Please retry.') }
 			var removed = await this.removeMissingImages()
 			return [added, removed] }],
 })
@@ -1019,35 +1048,7 @@ module.FileSystemLoader = core.ImageGridFeatures.Feature({
 					function(){ 
 						that.markChanged('all') },
 					function(){}) }],
-		// add new images to changes...
-		['loadNewImages',
-			function(res){
-				var that = this
-				res.then(
-					function(imgs){
-						imgs 
-							&& imgs.length > 0 
-							&& that
-								.markChanged('data')
-								.markChanged('images', imgs.keys()) },
-					function(){}) }],
-		['checkIndexPaths',
-			function(res){
-				var that = this
-				res.then(
-					function(gids){
-						gids.length > 0
-							&& that.markChanged('images', gids) },
-					function(){}) }],
-		['removeMissingImages',
-			function(res){
-				var that = this
-				res.then(
-					function(gids){
-						if(gids.length > 0){
-							that.markChanged('data').markChanged('images')
-							that.reload && that.reload(true) } },
-					function(){}) }],
+
 	],
 })
 

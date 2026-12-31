@@ -301,3 +301,32 @@ test('historic save refuses to substitute a newer collection when the chosen dat
     assert.ok(ig.changes)
     assert.equal(ig.location.from, first)
 })
+
+test('05 | Starting sync on A and switching to B must not remove unavailable records from B', { timeout: 10000 }, async t => {
+    const { ig, dir, root } = await shoot(t, 1)
+    await ig.saveIndex()
+    const other = grid()
+    const b = root + '/B'
+    await jpeg(b + '/live.jpg')
+    await jpeg(b + '/offline.jpg')
+    await other.loadImages(b)
+    await other.saveIndex()
+    await fs.rename(b + '/offline.jpg', b + '/offline.bak')
+    await jpeg(dir + '/new-on-A.jpg')
+    const wait = Promise.withResolvers()
+    const entered = Promise.withResolvers()
+    const glob = fs.glob
+    t.mock.method(fs, 'glob', async function* (pattern, options) {
+        if (options?.cwd === dir) {
+            entered.resolve()
+            await wait.promise
+        }
+        yield* glob(pattern, options)
+    })
+    const task = assert.rejects(ig.syncIndexWithDir(), /changed during synchronization/)
+    await entered.promise
+    try { await ig.loadIndex(b) } finally { wait.resolve() }
+    await task
+    assert.deepEqual(ig.data.order, other.data.order)
+    assert.equal(ig.changes, false)
+})
