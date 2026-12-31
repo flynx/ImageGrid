@@ -66,22 +66,31 @@ function transfer([src, method, multi, title, resume]){
 		fs.writeFileSync(path.join(staging,'transfer.json'),JSON.stringify({
 			name:path.basename(target),hash,multi,title
 		})+'\n',{flag:'wx'}) }
-	if(exists(target)){ throw Error('Destination exists: '+target) }
-	console.error('Pending transfer:', staging)
 	const copy = path.join(staging,'card')
-	if(!exists(copy)){ fs.mkdirSync(copy) }
-	if(!exists(copy).isDirectory()){ throw Error('Invalid staging directory') }
-	// Never follow a link from an interrupted copy.
-	if(fs.readdirSync(copy,{recursive:true,withFileTypes:true}).some(e=>!e.isFile() && !e.isDirectory())){
-		throw Error('Unexpected entry in staging directory') }
-	const args = method === 'cp' ? ['-Rp',src+'/.',copy] : ['-art','--checksum',src+'/',copy+'/']
-	execFileSync(method,args,{stdio:['ignore',2,2]})
-	if(fingerprint(copy) !== hash || fingerprint(src) !== hash){
-		throw Error('Verification failed. Keep the card and retry with --resume '+staging) }
-	if(exists(target)){ throw Error('Destination exists: '+target) }
-	fs.renameSync(copy,target)
+	const completed = path.join(parent,path.basename(staging).replace('.ig-pending-','.ig-verified-'))
+	if(exists(completed)){ throw Error('Transfer record already exists: '+completed) }
+	if(exists(target)){
+		// An interruption after the directory rename but before the receipt
+		// rename must not require copying the same card a second time.
+		if(!resume || exists(copy) || !exists(target).isDirectory() || fingerprint(target) !== hash){
+			throw Error('Destination exists: '+target) }
+	} else {
+		console.error('Pending transfer:', staging)
+		if(!exists(copy)){ fs.mkdirSync(copy) }
+		if(!exists(copy).isDirectory()){ throw Error('Invalid staging directory') }
+		// A retry must never modify a file outside the private staging tree.
+		for(const entry of fs.readdirSync(copy,{recursive:true,withFileTypes:true})){
+			if(entry.isDirectory()){ continue }
+			if(!entry.isFile() || fs.lstatSync(path.join(entry.parentPath,entry.name)).nlink !== 1){
+				throw Error('Unexpected entry in staging directory: '+entry.name) } }
+		const args = method === 'cp' ? ['-Rp',src+'/.',copy] : ['-art','--checksum',src+'/',copy+'/']
+		execFileSync(method,args,{stdio:['ignore',2,2]})
+		if(fingerprint(copy) !== hash || fingerprint(src) !== hash){
+			throw Error('Verification failed. Keep the card and retry with --resume '+staging) }
+		if(exists(target)){ throw Error('Destination exists: '+target) }
+		fs.renameSync(copy,target) }
 	// Retain the completed record separately from the card.
-	fs.renameSync(staging, path.join(parent,path.basename(staging).replace('.ig-pending-','.ig-verified-')))
+	fs.renameSync(staging,completed)
 	console.log(multi ? parent : target)
 }
 try { transfer(process.argv.slice(2)) }
