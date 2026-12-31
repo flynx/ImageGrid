@@ -104,6 +104,10 @@ async function test(){
 			await ig.loadImages(dir)
 			if(!ig.confirmClose()){
 				throw new Error('Unedited folders should close without prompting') }
+			ig.saveCollection('New picks', 'current')
+			ig.clearJournal()
+			if(ig.confirmClose() || !ig.collections['New picks']){
+				throw new Error('Cancel did not protect the fresh collection') }
 			const selected = ig.data.order[1]
 			ig.focusImage(selected)
 			ig.clearJournal()
@@ -124,9 +128,9 @@ async function test(){
 			ig.data.tag('pick', selected)
 			ig.close()
 		}, result.selected)
-		for(let i = 0; i < 50 && !await app.evaluate(() => globalThis.discardPrompts); i++){
+		for(let i = 0; i < 50 && await app.evaluate(() => globalThis.discardPrompts) < 2; i++){
 			await delay(50) }
-		assert.equal(await app.evaluate(() => globalThis.discardPrompts), 1)
+		assert.equal(await app.evaluate(() => globalThis.discardPrompts), 2)
 		assert.ok(await viewer.evaluate(() => ig.isReady() && !!ig.changes),
 			'Cancel lost the unsaved session')
 		await page.keyboard.press(modifier + '+s')
@@ -139,6 +143,8 @@ async function test(){
 			const path = requirejs('path')
 			ig.data.untag('pick', selected)
 			await ig.loadIndex(dir)
+			if(!ig.collections?.['New picks']){
+				throw new Error('Saved collection missing after reopening the archive') }
 			await ig.exportImages({path: out, 'export-mode': 'resize', 'preview-size': 160})
 			const files = fs.readdirSync(out, {recursive: true}).filter(f => f.endsWith('.jpg'))
 			const sizes = await Promise.all(files.map(async file => {

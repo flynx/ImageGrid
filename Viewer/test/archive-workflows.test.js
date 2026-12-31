@@ -330,3 +330,29 @@ test('05 | Starting sync on A and switching to B must not remove unavailable rec
     assert.deepEqual(ig.data.order, other.data.order)
     assert.equal(ig.changes, false)
 })
+
+test('11 | A new collection on a fresh import must prompt before closing', async t => {
+    const { ig } = await shoot(t)
+    // Inject only the Cancel answer, without launching a GUI or touching the native clipboard.
+    const handler = load('features/app').ElectronHost.actions.confirmClose.func
+    const confirmClose = require('node:vm').runInNewContext('(' + handler.toString() + ')', {
+        electron: { ipcRenderer: { sendSync: () => false } }
+    })
+    assert.equal(confirmClose.call(ig), true)
+    ig.saveCollection('New picks', 'current')
+    assert.ok(ig.collections['New picks'])
+    assert.equal(confirmClose.call(ig), false, 'Close allowed without asking to discard the new collection')
+})
+
+test('a named order on a fresh import needs confirmation even with an empty journal', async t => {
+    const { ig } = await shoot(t)
+    const handler = load('features/app').ElectronHost.actions.confirmClose.func
+    const confirmClose = require('node:vm').runInNewContext('(' + handler.toString() + ')', {
+        electron: { ipcRenderer: { sendSync: () => false } }
+    })
+    ig.saveOrder('Print')
+    ig.clearJournal()
+    assert.equal(confirmClose.call(ig), false)
+    await ig.saveIndex()
+    assert.equal(confirmClose.call(ig), true)
+})

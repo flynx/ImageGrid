@@ -269,8 +269,12 @@ var ElectronHostActions = actions.Actions({
 	// Avoid prompting on a fresh, untouched import or the startup screen.
 	confirmClose: ['- Window/',
 		function(){
-			var dirty = this.changes && this.data && this.data.order.length
-				&& (this.location?.load == 'loadIndex' || this.journalUnsaved?.length)
+			// Named orders and collections need not create undo entries.
+			// A collection can also be the only edit in an empty view.
+			var selection = Object.values(this.collections || {}).some(Boolean)
+				|| Object.keys(this.data?.sort_order || {}).length > 0
+			var dirty = this.changes && (selection || this.location?.load == 'loadIndex'
+				|| (this.data?.order.length && this.journalUnsaved?.length))
 			return !dirty || electron.ipcRenderer.sendSync('confirmDiscard') }],
 
 	// window stuff...
