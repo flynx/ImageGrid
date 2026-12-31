@@ -2951,7 +2951,7 @@ var FileSystemCollectionActions = actions.Actions({
 						state.path,
 					].join('/'))
 
-					return file.loadIndex(path, false, logger)
+					return file.loadIndex(path, false, that.location.from, logger)
 						.then(function(res){
 							// load the collection data...
 							that.collections[title].data = 

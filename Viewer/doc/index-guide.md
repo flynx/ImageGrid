@@ -32,6 +32,8 @@ Open the copy. Check the image count, ribbons, tags, marks and a few full-resolu
 
 ## Recover an earlier edit
 
+If a save stopped after publishing some files, history hides that revision and later edits that may depend on it. ImageGrid also blocks new saves to that damaged index. Opening an earlier revision uses the same date for its collections. A leftover staging directory with no published files does not block recovery.
+
 * **The index opens.** On a working copy, choose **File → Edit history…** and select the last good save. Check the result. **File → Save (full)** records the restored state as a new revision.
 * **The index fails to open.** Keep the error message and preserve the entire directory, including any `.saving-…` folder. Restore a verified backup first. Avoid deleting individual JSON files or rebuilding the damaged index in place.
 * **Only a damaged copy is available.** In a fresh Viewer session, advanced users can open an earlier save from the developer console. Use the absolute path of a working copy and the exact numeric prefix of an earlier JSON filename.

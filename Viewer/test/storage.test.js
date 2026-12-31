@@ -290,3 +290,60 @@ test('failed recovery preserves both errors and does not retry indefinitely', as
 	})
 	assert.equal(ig.__recover, undefined)
 })
+
+test('history and new edits stop at the first partly published revision', async t => {
+	const dir = await tempDir(t)
+	const index = dir + '/.ImageGrid'
+	await file.writeIndex({images:{a:1}}, index, date)
+	await file.writeIndex({images:{a:2}}, index, '20260102000000')
+	await file.writeIndex({'images-diff':{b:3}}, index, '20260103000000')
+	await fs.mkdir(index + '/.saving-20260102000000')
+	const before = await fs.readdir(index)
+	assert.deepEqual(Object.keys(await file.loadSaveHistoryList(index)), [date])
+	const ig = grid(dir)
+	await assert.rejects(ig.saveIndex(), /Unfinished save 20260102000000/)
+	assert.ok(ig.changes)
+	assert.deepEqual(await fs.readdir(index), before)
+	await ig.saveIndex(dir + '/recovered')
+	assert.deepEqual((await file.loadIndex(dir + '/recovered'))[dir + '/recovered'].data.order,
+		ig.data.order)
+})
+
+test('abandoned staging files alone do not invalidate published edits', async t => {
+	const dir = await tempDir(t)
+	const index = dir + '/.ImageGrid'
+	await file.writeIndex({images:{a:1}}, index, date)
+	await fs.mkdir(index + '/.saving-20260102000000')
+	await fs.writeFile(index + '/.saving-20260102000000/0', '{')
+	await file.writeIndex({images:{a:3}}, index, '20260103000000')
+	assert.equal((await file.loadIndex(dir))[dir].images.a, 3)
+	assert.deepEqual(Object.keys(await file.loadSaveHistoryList(index)).sort(),
+		[date, '20260103000000'])
+})
+
+test('running out of space during staging keeps the old save and unsaved edits', async t => {
+	const dir = await tempDir(t)
+	const index = dir + '/.ImageGrid'
+	const ig = grid(dir)
+	await ig.saveIndex()
+	const before = await fs.readdir(index)
+	const gid = ig.data.current
+	ig.data.tag('later', gid)
+	ig.markChanged('all')
+	const fse = require('fs-extra')
+	const write = fse.writeFile
+	const failure = t.mock.method(fse, 'writeFile', async (file, ...args) => {
+		if(path.basename(file) == '1'){
+			await write(file, '{')
+			throw Object.assign(Error('no space left'), {code:'ENOSPC'})
+		}
+		return write(file, ...args)
+	})
+	await assert.rejects(ig.saveIndex(), {code:'ENOSPC'})
+	assert.ok(ig.changes)
+	assert.deepEqual(await fs.readdir(index), before)
+	assert.equal((await file.loadIndex(dir))[dir].tags?.tags?.later, undefined)
+	failure.mock.restore()
+	await ig.saveIndex()
+	assert.deepEqual((await file.loadIndex(dir))[dir].tags.tags.later, [gid])
+})

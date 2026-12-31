@@ -76,3 +76,19 @@ test('opening one card retains its collection path and order', async t => {
 	await ig.collectionPathLoader('Shortlist', state)
 	assert.deepEqual(state.data.order, [gid])
 })
+
+test('recovering an earlier edit also pins lazy collections to that edit', async t => {
+	const dir = await tempDir(t)
+	const gid = await saveCard(dir, 'a')
+	const index = dir + '/.ImageGrid'
+	const next = '20260102000000'
+	await fs.mkdir(index + '/.saving-' + next)
+	await fs.writeFile(index + '/collections/a/' + next + '-data.json',
+		JSON.stringify(Data.fromArray(['uncommitted']).json()))
+	const ig = grid(dir)
+	await ig.loadIndex(dir, date)
+	const state = ig.collections.Shortlist
+	await ig.collectionPathLoader('Shortlist', state)
+	assert.deepEqual(state.data.order, [gid])
+	await assert.rejects(ig.loadIndex(dir), /Unfinished save/)
+})

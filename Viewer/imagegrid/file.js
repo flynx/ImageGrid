@@ -170,20 +170,46 @@ var loadFile = denodeify(fse.readFile)
 var ensureDir = denodeify(fse.ensureDir)
 
 
+// A crash can publish a collection or comment before the root files.
+// Only inspect subdirectories when there is a staging marker. Skip staging
+// itself, symlinks and unrelated hidden directories.
+async function hasPublishedFiles(path, entries, date){
+	if(entries.some(e => e.isFile() && e.name.startsWith(date +'-')
+			&& e.name.endsWith('.json'))){
+		return true }
+	for(var entry of entries){
+		if(entry.isDirectory() && !entry.name.startsWith('.')){
+			var dir = pathlib.join(path, entry.name)
+			if(await hasPublishedFiles(dir, await fse.readdir(dir, {withFileTypes: true}), date)){
+				return true } } }
+	return false }
+
+// Deltas after an interrupted save may depend on the missing files too.
+// A marker with only staged files is harmless. Never remove it on read.
+async function unfinishedSave(path, entries, from_date){
+	var dates = entries.map(e => /^\.saving-(\d+)$/.exec(e.name))
+		.filter(Boolean).map(match => match[1]).sort()
+	for(var date of dates){
+		if((!from_date || date <= from_date) && await hasPublishedFiles(path, entries, date)){
+			return date } }
+}
+
+function unfinishedSaveError(path, date){
+	return new Error('Unfinished save '+ date +' in '+ path
+		+'. Open an earlier save and export it to a new folder.') }
+
 // Read a literal index directory. Glob streams may silently skip a directory
 // on a read error or treat brackets in a photographer's path as a pattern.
 async function indexFiles(path, from_date, history=false){
-	var names = await fse.readdir(path)
-	// A process may have stopped while publishing an otherwise valid set
-	// of JSON files. An earlier save is still safe to open by date.
-	for(var name of names){
-		var pending = /^\.saving-(\d+)$/.exec(name)
-		if(!history && pending && (!from_date || pending[1] <= from_date)
-				&& names.some(function(file){ return file.startsWith(pending[1] +'-') })){
-			throw new Error('Unfinished save '+ pending[1] +' in '+ path
-				+'. Open an earlier save from history.') } }
-	return names
+	var entries = await fse.readdir(path, {withFileTypes: true})
+	var pending = await unfinishedSave(path, entries, from_date)
+	if(pending && !history){
+		throw unfinishedSaveError(path, pending) }
+	return entries.map(e => e.name)
 		.filter(function(name){ return !name.startsWith('.') && name.endsWith('.json') })
+		.filter(function(name){
+			var stamp = pending && /^(\d+)-/.exec(name)
+			return !stamp || stamp[1] < pending })
 		.map(function(name){ return path +'/'+ name }) }
 
 async function loadJSON(path){
@@ -637,6 +663,9 @@ async function(json, path, date, filename_tpl, logger){
 	var published = []
 	try {
 		await ensureDir(path)
+		var pending = await unfinishedSave(path, await fse.readdir(path, {withFileTypes: true}))
+		if(pending){
+			throw unfinishedSaveError(path, pending) }
 		logger && logger.emit('path', path)
 		await fse.mkdir(staging)
 		created = true
