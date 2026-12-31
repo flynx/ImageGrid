@@ -453,3 +453,31 @@ test('legacy archives survive a full disk save and a second independent load', a
 		assert.deepEqual((await file.loadIndex(src))[src].data,JSON.parse(JSON.stringify(data)),name)
 	}
 })
+
+for(const mode of ['explicit index directory', 'relative archive path']){
+	test('save to the same archive after opening by ' + mode, async t => {
+		const dir = await tempDir(t)
+		const ig = grid(dir)
+		await ig.saveIndex()
+		const reopened = grid(dir)
+		const input = mode.startsWith('explicit') ? dir + '/.ImageGrid' : path.relative(process.cwd(), dir)
+		await reopened.loadIndex(input)
+		const gid = reopened.data.current
+		reopened.data.tag('after', gid)
+		reopened.markChanged('tags')
+		await reopened.saveIndex()
+		assert.deepEqual((await file.loadIndex(dir))[dir].tags.tags.after, [gid])
+		assert.equal(path.resolve(reopened.location.loaded[0]), path.resolve(dir))
+		await assert.rejects(fs.access(dir + '/.ImageGrid/.ImageGrid'), {code:'ENOENT'})
+	})
+}
+
+test('first save after a relative folder import stays beside the original', async t => {
+	const dir = await tempDir(t)
+	await fs.writeFile(dir + '/one.jpg', 'unchanged')
+	const ig = grid(dir)
+	await ig.loadImages(path.relative(process.cwd(), dir))
+	await ig.saveIndex()
+	assert.equal((await file.loadIndex(dir))[dir].data.order.length, 1)
+	assert.equal(await fs.readFile(dir + '/one.jpg', 'utf8'), 'unchanged')
+})

@@ -138,3 +138,15 @@ test('literal card names containing brackets keep image stats and nested indexes
 	const previews = await file.loadPreviews(dir + '/.ImageGrid')
 	assert.ok(previews[dir + '/.ImageGrid'].abc.preview['80px'].endsWith('two.jpg'))
 })
+
+test('index-like text in a parent folder cannot truncate the archive or preview path', async t => {
+	const root = await tempDir(t)
+	const dir = root + '/Trip.ImageGrid backup/card'
+	await card(dir)
+	await fs.mkdir(dir + '/.ImageGrid/80px')
+	await fs.writeFile(dir + '/.ImageGrid/80px/abc - two.jpg', 'preview')
+	assert.deepEqual(await file.getIndexes(root), [dir + '/'])
+	const index = dir + '/.ImageGrid'
+	const previews = await file.loadPreviews(index)
+	assert.equal(previews[index].abc.preview['80px'], '.ImageGrid/80px/abc - two.jpg')
+})

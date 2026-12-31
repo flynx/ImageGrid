@@ -46,7 +46,9 @@ function(paths, index_dir, logger){
 	logger = logger && logger.push('Skipping nested')
 	paths = paths
 		.map(function(p){ 
-			return p.split(index_dir).shift() })
+			// Parent names can contain the literal text ".ImageGrid".
+			return p.endsWith('/'+ index_dir) ? p.slice(0, -index_dir.length)
+				: p == index_dir ? './' : p })
 		.sort(function(a, b){ 
 			return a.length - b.length })
 	for(var i=0; i < paths.length; i++){
@@ -604,7 +606,7 @@ function(base, pattern, previews, index_dir, absolute_path){
 					// NOTE: this will overwrite a previews if they are found in
 					// 		several locations...
 					images[gid].preview[res] =
-						util.normalizePath(index_dir +'/'+ path.split(index_dir)[1]) })
+						util.normalizePath(index_dir +'/'+ pathlib.relative(base, path)) })
 				.on('end', function(){
 					resolve(previews) }) })
 	// find all sub indexes...

@@ -343,7 +343,9 @@ var FileSystemLoaderActions = actions.Actions({
 			if(path == null){
 				logger && logger.emit('error: no path given')
 				return Promise.reject('no path given') }
-			path = util.normalizePath(path)
+			// Resolve parent references before slash normalization. Reusing
+			// a relative load path as a save destination can double its prefix.
+			path = util.normalizePath(pathlib.resolve(path))
 
 			if(from_date && from_date.emit != null){
 				logger = from_date
@@ -352,6 +354,13 @@ var FileSystemLoaderActions = actions.Actions({
 			return file.loadIndex(path, index_dir, from_date, logger)
 				.then(async function(res){
 					var force_full_save = false
+
+					// Explicit index directories are read directly, but image
+					// paths and subsequent saves are relative to the shoot.
+					if(pathlib.basename(path) == index_dir){
+						var contents = res[path]
+						path = util.normalizePath(pathlib.dirname(path))
+						res = { [path]: contents } }
 
 					// file.getIndexes already removes nested directories.
 					var paths = Object.keys(res).sort()
@@ -614,7 +623,7 @@ var FileSystemLoaderActions = actions.Actions({
 			logger = logger && logger.push('Load images')
 
 			var that = this
-			path = util.normalizePath(path)
+			path = util.normalizePath(pathlib.resolve(path))
 
 			// get the image list...
 			return this.getImagesInPath(
