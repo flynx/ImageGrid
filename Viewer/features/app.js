@@ -353,7 +353,11 @@ var ElectronHostActions = actions.Actions({
 		core.doc`Review visible local photos with temporary picks.
 			Use Left and Right to browse and Space to pick. Copy the
 			list before closing to keep it. The index is never changed.`,
-		function(){
+		async function(){
+			var images = this.images
+			var data = this.data
+			var revision = this.__index_revision
+			var originals = []
 			var photos = []
 			var start = 0
 			for(var gid of this.data.getImages()){
@@ -362,6 +366,7 @@ var ElectronHostActions = actions.Actions({
 				if(!preview?.url || /^(?:data:|blob:|[a-z]+:\/\/)/i.test(preview.url)){
 					continue }
 				if(gid === this.current){ start = photos.length }
+				originals.push(img)
 				photos.push({
 					file: pathlib.resolve(img.base_path || this.location.path || '.',preview.url),
 					name: pathlib.basename(img.path || preview.url),
@@ -371,6 +376,17 @@ var ElectronHostActions = actions.Actions({
 				}) }
 			if(!photos.length){
 				return window.alert('Open local photos to start a client review.') }
+			// Check the entire selection before showing even the first frame.
+			// A folder or collection switch during the checks cancels the request.
+			try {
+				for(var i = 0; i < originals.length; i += 32){
+					await Promise.all(originals.slice(i,i+32).map(img =>
+						this.verifyCachedPreview(img)))
+					if(images !== this.images || data !== this.data
+							|| revision !== this.__index_revision){
+						return window.alert('Selection changed. Reopen client review.') } }
+			} catch(err){
+				return window.alert('Could not start client review.\n' + err.message) }
 			electron.ipcRenderer.send('client-review',photos,start) }],
 
 	showInFolder: ['File|Image/Show in $folder',

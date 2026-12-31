@@ -385,6 +385,22 @@ async function checkClientReview(app, viewer, dir){
 		.filter(file => fs.statSync(path.join(dir,file)).isFile())
 		.map(file => [file,fs.readFileSync(path.join(dir,file))])
 	const before = snapshot()
+	const warning = await viewer.evaluate(async () => {
+		const img = ig.images[ig.data.getImages().at(-1)]
+		const saved = img.size
+		const alert = window.alert
+		let warning
+		try {
+			window.alert = message => { warning = message }
+			img.size = 0
+			await ig.clientReview()
+			return warning
+		} finally {
+			img.size = saved
+			window.alert = alert } })
+	assert.match(warning || '', /Original changed since indexing/)
+	assert.equal(app.windows().filter(w => w.url().endsWith('/review.html')).length, 0)
+	console.log('Client review rejected a changed original')
 	const session = await viewer.evaluate(() => [ig.current, ig.data.json(), ig.changes])
 	const nativeFocus = process.platform === 'darwin'
 	if(nativeFocus){

@@ -170,12 +170,16 @@ var MetadataReaderActions = actions.Actions({
 					img.birthtime ? null : fs.promises.stat(file),
 				])
 
+				// Legacy records can have size and mtime without birthtime.
+				// Never let an EXIF refresh adopt a replacement as the original.
+				if(this.images?.[gid] === img && this.verifyCachedPreview){
+					await this.verifyCachedPreview(img) }
 				// Loading another index can reuse the same GID during a read.
 				if(!this.images || this.images[gid] !== img){
 					return false }
 				if(stat){
 					for(var key of ['atime', 'mtime', 'ctime', 'birthtime', 'size']){
-						img[key] = stat[key] } }
+						img[key] ??= stat[key] } }
 
 				// exiftool returns fields on arrays. Use a JSON-safe object.
 				img.metadata = Object.assign(img.metadata || {}, embedded, sidecar, {

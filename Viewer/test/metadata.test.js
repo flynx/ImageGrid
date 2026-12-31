@@ -177,3 +177,19 @@ test('sharp cache completion cannot mark a replacement archive dirty', async t =
 	assert.equal(ctx.markChanged.mock.callCount(),0)
 	assert.equal(ctx.ribbons.updateImage.mock.callCount(),0)
 })
+
+test('reading metadata cannot adopt a changed file in an index without birth times', async t => {
+	const {ctx, filename} = fixture(t)
+	const verify = load('features/filesystem').FileSystemInfo.actions.verifyCachedPreview.func
+	ctx.verifyCachedPreview = img => verify.call(ctx, img)
+	const img = ctx.images.a
+	img.path = filename('jpg')
+	img.base_path = path.dirname(img.path)
+	img.size = fs.statSync(img.path).size
+	img.mtime = new Date(0)
+	await assert.rejects(readMetadata.call(ctx, 'sync', 'a'), /Original changed/)
+	assert.equal(img.mtime.getTime(), 0)
+	assert.equal(img.birthtime, undefined)
+	assert.equal(img.metadata, undefined)
+	assert.equal(ctx.markChanged.mock.callCount(), 0)
+})
