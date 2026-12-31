@@ -524,12 +524,15 @@ async function(path, index_dir, from_date, logger){
 				// Read in parallel, apply in chronological order. A bad delta
 				// invalidates the entire result, including later deltas.
 				var names = index[keyword].slice().reverse()
-				if(/-diff\.json$/.test(names[0])){
+				// Older versions could start optional sort maps with a
+				// delta. Each entry holds a complete named sequence.
+				var sortMap = keyword == 'sort_order' || keyword == 'sort_cache'
+				if(!sortMap && /-diff\.json$/.test(names[0])){
 					throw new Error('Missing base snapshot for '+ names[0]) }
 				var parts = await Promise.all(names.map(loadJSON))
 				// JSON null, arrays and scalars parse successfully. They cannot
 				// stand in for an image map, layout or a patch to a map.
-				if(keyword == 'data' || keyword == 'images' || parts.length > 1){
+				if(sortMap || keyword == 'data' || keyword == 'images' || parts.length > 1){
 					for(var [i, part] of parts.entries()){
 						if(!part || typeof part != 'object' || Array.isArray(part)){
 							throw new Error('Expected an object in '+ names[i]) } } }

@@ -49,7 +49,8 @@ test('partial saves can write order changes alone, using the default name', () =
 	ig.markChanged('none')
 	ig.saveOrder()
 	const {index} = ig.prepareIndexForWrite()
-	assert.deepEqual(index['sort_order-diff'], {Manual: initial})
+	assert.deepEqual(index.sort_order, {Manual: initial})
+	assert.equal(index['sort_order-diff'], undefined)
 	assert.equal(index.data, undefined)
 })
 

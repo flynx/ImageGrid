@@ -649,16 +649,9 @@ module.Sort = core.ImageGridFeatures.Feature({
 						if(!res.raw.data){
 							return }
 						if((c === true || c[attr]) && res.raw.data[attr]){
-							// full save...
-							if(c === true || c[attr] === true){
-								res.index[attr] = res.raw.data[attr]
-
-							// build diff...
-							} else {
-								var diff = {}
-								c[attr].forEach(function(k){ 
-									diff[k] = res.raw.data[attr][k] })
-								res.index[attr +'-diff'] = diff }
+							// A named order may first appear after the initial save.
+							// Write the complete map so it never needs a missing base.
+							res.index[attr] = res.raw.data[attr]
 
 							// cleanup...
 							if(res.index.data){
