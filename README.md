@@ -2,6 +2,8 @@
 
 **A digital contact sheet for photographers.** Move left and right through a shoot. Lift the frames you want to see again into the row above. On the next pass, start there.
 
+[Download a test build for macOS, Windows or Linux](https://github.com/wotori/ImageGrid/pull/1) · [Open the ZIP](Viewer/doc/build-review.md) · [Save and recover an edit](Viewer/doc/index-guide.md)
+
 ![ImageGrid showing thirteen street photographs on three ribbons. A red frame surrounds five boys in the middle row.](Viewer/doc/images/naples-ribbons.jpg)
 
 *Naples, 1944. Photographs by [Wayne Miller](https://www.magnumphotos.com/photographer/wayne-miller/), U.S. Navy. [Image sources](#photographs)*
@@ -29,7 +31,7 @@ You decide what each ribbon means. On the first pass, ask *Would I look at this 
 
 ## Try it on a shoot
 
-Press <kbd>O</kbd>, pick a folder and choose **Load images**. Start with a handful of photographs you know well. The first time you lift a frame, ImageGrid creates a new ribbon for it.
+Press <kbd>O</kbd>, pick a folder and choose **Load images**. Start with a handful of photographs you know well. The first time you lift a frame, ImageGrid creates a new ribbon for it. After saving, open the same folder and choose **Load index** to return to your edit.
 
 | To do this | Press |
 | --- | --- |
@@ -38,7 +40,9 @@ Press <kbd>O</kbd>, pick a folder and choose **Load images**. Start with a handf
 | Lift a frame or move it down | <kbd>Shift</kbd> + <kbd>↑</kbd> / <kbd>↓</kbd> |
 | Follow the full sequence across ribbons | <kbd>(</kbd> / <kbd>)</kbd> |
 | Isolate a ribbon, then return | <kbd>F2</kbd>, then <kbd>Esc</kbd> |
+| Undo or redo a move | <kbd>U</kbd> / <kbd>Shift</kbd> + <kbd>U</kbd> |
 | Save the index | <kbd>Ctrl</kbd> + <kbd>S</kbd> |
+| Show keyboard bindings or the Help menu | <kbd>?</kbd> / <kbd>F1</kbd> |
 
 A **crop** in ImageGrid temporarily narrows the set of photographs on view. You can crop again inside it and step back one level at a time. Save a selection as a **collection** to try a different sequence for a book, a portfolio or a client.
 
@@ -48,7 +52,7 @@ ImageGrid saves your arrangement in a local `.ImageGrid` index. Moving a frame b
 
 ## Run the Viewer from source
 
-You’ll need Node.js with npm, Bash and GNU Make. See the [build notes](Viewer/doc/BUILD-NOTES) for platform tools. From a checkout of this repository, run
+Use Node.js 24 with npm, Bash and GNU Make. See the [build and test guide](Viewer/doc/build-review.md) for platform tools. From a checkout of this repository, run
 
 ```sh
 cd Viewer
@@ -56,9 +60,9 @@ npm ci
 make run
 ```
 
-On macOS the Makefile expects `gsed`. For a local run with the system `sed`, use `make SED=sed run`.
+For a list of CLI commands, run `node ig.js -h` from `Viewer/`. The Help menu in the app includes **Action help**.
 
-The [Viewer](Viewer/) contains the Electron app and the `ig` command line. The [archive tools](Archive/) handle card imports, RAW previews and indexing. For a tour of the code, start with the [project layout](Viewer/doc/PROJECT-LAYOUT) and the [ribbon data model](Viewer/imagegrid/data.js).
+The [Viewer](Viewer/) contains the Electron app and the `ig` command line. The separate [archive scripts](Archive/) import cards and generate RAW previews. Test those scripts on disposable copies first. Combining previews with duplicate names can overwrite a file. For a tour of the code, start with the [project layout](Viewer/doc/PROJECT-LAYOUT) and the [ribbon data model](Viewer/imagegrid/data.js).
 
 ## Photographs
 
