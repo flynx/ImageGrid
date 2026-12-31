@@ -264,7 +264,14 @@ function event2key(evt){
 		&& evt.getModifierState('CapsLock') 
 		&& key.push('caps')
 
+	// Preserve a Latin layout's logical key (including AZERTY). For
+	// non-Latin letters, map shortcuts by the physical key instead.
 	var k = code2key(evt.keyCode)
+	if(/^Key[A-Z]$/.test(evt.code)){
+		if(/^[a-z]$/i.test(evt.key)){
+			k = evt.key.toUpperCase()
+		} else if(!evt.keyCode || (evt.key && /^\p{Letter}$/u.test(evt.key))){
+			k = evt.code.slice(3) } }
 
 	// add the key if it's not already in, this can happen if we just 
 	// pressed a modifier key...
@@ -1204,6 +1211,10 @@ function makeKeyboardHandler(keyboard, unhandled, actions){
 		//if(key instanceof Event || key instanceof $.Event){
 		if(typeof(key) != typeof('str') && !(key instanceof Array)){
 			evt = key
+			var native = evt.originalEvent || evt
+			if(native.isComposing || native.keyCode === 229 ||
+					native.getModifierState?.('AltGraph')){
+				return }
 			key = kb.event2key(evt)
 
 			kb.capslock = key.indexOf('caps') >= 0
@@ -1330,20 +1341,22 @@ function dropRepeatingkeys(handler, max_rate){
 	var shift = null
 
 	return function(evt){
+		var code = evt.keyCode || (evt.originalEvent || evt).code
 		if(_timeout != null
-				&& key == evt.keyCode
+				&& key == code
 				&& ctrl == evt.ctrlKey
 				&& meta == evt.metaKey
 				&& alt == evt.altKey
 				&& shift == evt.shiftKey){
 			return }
 
-		key = evt.keyCode
+		key = code
 		ctrl = evt.ctrlKey
 		meta = evt.metaKey
 		alt = evt.altKey
 		shift = evt.shiftKey
 
+		clearTimeout(_timeout)
 		_timeout = setTimeout(function(){
 				_timeout = null
 			}, 

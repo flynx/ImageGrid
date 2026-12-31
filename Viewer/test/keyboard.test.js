@@ -163,3 +163,24 @@ test('native window deactivation pauses once even if Chromium also reports blur'
 	win.dispatchEvent(new Event('viewer-focus'))
 	assert.equal(ctx.timer,'paused')
 })
+
+test('non-Latin shortcuts use physical keys without remapping a Latin layout', () => {
+	const {event2key} = load('lib/keyboard')
+	for(const key of ['ы','س','σ']){
+		assert.deepEqual(event2key({originalEvent:{key,code:'KeyS',keyCode:0,ctrlKey:true}}),['ctrl','S'])
+	}
+	assert.deepEqual(event2key({key:'z',code:'KeyW',keyCode:0,metaKey:true}),['meta','Z'])
+	assert.deepEqual(event2key({key:'Я',code:'KeyZ',keyCode:1071,metaKey:true,shiftKey:true}),
+		['meta','shift','Z'])
+})
+
+test('repeating arrows do not eat a modifier change or a different physical key', () => {
+	const {dropRepeatingkeys} = load('lib/keyboard')
+	const seen = []
+	const handle = dropRepeatingkeys(e=>seen.push([e.code,!!e.shiftKey]),20)
+	handle({code:'ArrowRight',keyCode:0,shiftKey:true})
+	handle({code:'ArrowRight',keyCode:0,shiftKey:true})
+	handle({code:'ArrowRight',keyCode:0,shiftKey:false})
+	handle({code:'ArrowLeft',keyCode:0,shiftKey:false})
+	assert.deepEqual(seen,[['ArrowRight',true],['ArrowRight',false],['ArrowLeft',false]])
+})
