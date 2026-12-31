@@ -50,6 +50,7 @@ test('import two same-name JPEGs, index both copies and detect later changes',t 
 		const card = 'Card '+i
 		fs.mkdirSync(path.join(cwd,card))
 		fs.writeFileSync(path.join(cwd,card,'01.jpg'),image)
+		fs.writeFileSync(path.join(cwd,card,'02.JpEg'),originals[1-i])
 		const res = run('import','--multi',...(i ? ['--last'] : []),'--to','shoots',
 			'--jpeg',card,'--title','Две карты')
 		assert.equal(res.status,0,res.stderr) }
@@ -58,7 +59,9 @@ test('import two same-name JPEGs, index both copies and detect later changes',t 
 	assert.equal(cards.length,2)
 	for(const [i,card] of cards.entries()){
 		assert.deepEqual(fs.readFileSync(path.join(shoot,card,'01.jpg')),originals[i])
-		assert.ok(fs.existsSync(path.join(shoot,card,'.ImageGrid'))) }
+		const root = path.join(shoot,card,'.ImageGrid')
+		const data = fs.readdirSync(root).find(f => f.endsWith('-data.json'))
+		assert.equal(JSON.parse(fs.readFileSync(path.join(root,data),'utf8')).order.length,2) }
 	// Whole-card receipts describe the pre-index tree. New files are changes.
 	assert.notEqual(run('verify',shoot).status,0)
 })

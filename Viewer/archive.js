@@ -15,6 +15,7 @@ const help = `Usage: ig archive COMMAND [OPTIONS]
   verify SHOOT                     Compare unchanged copies with their transfer receipts
   finish SHOOT                     Recheck all cards and close an open multi-card shoot
   process [OPTIONS] SHOOT          Prepare previews and build indexes in a copied shoot
+  previews                         Alias for process
   compress [OPTIONS] SHOOT         Compress RAW files on supported filesystems
   exif [--raw|--psd] DIR           Update matching previews using ExifTool
   check [--snapshot] [DIR]         Compare a directory listing, optionally record it
@@ -72,6 +73,7 @@ module.exports = async function archive([command, ...args]){
 			await require(path.join(scripts,'transfer.cjs'))[command](root)
 			console.log((command === 'verify' ? 'Verified card copies' : 'Closed verified shoot')+': '+root)
 			return }
+		case 'previews':
 		case 'process':
 			if(!args.length){ throw Error('Expected a shoot directory for process') }
 			return processArchive(args)

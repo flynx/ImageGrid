@@ -385,7 +385,6 @@ var FileSystemLoaderActions = actions.Actions({
 		// NOTE: this will not match "dot filenames", this is done 
 		// 		intentionally to avoid the previews MAC computers 
 		// 		generate all over the place...
-		// XXX make the pattern case-agnostic (see .imageFilePattern)
 		'image-file-pattern': '*.@(jpg|jpeg|png|svg|gif)',
 
 		'image-file-read-stat': true,
@@ -396,8 +395,13 @@ var FileSystemLoaderActions = actions.Actions({
 
 	// NOTE: this is not called too often thus there is not need to cache...
 	get imageFilePattern(){
-		return this.config['image-file-pattern']
-			.replace(/([a-z]+)/g, 
+		var pattern = this.config['image-file-pattern']
+		// Camera folders may contain .Jpg and .JpEg beside .JPG. Match
+		// each letter on case-sensitive drives, leaving custom globs alone.
+		if(/^\*\.@\([a-z]+(?:\|[a-z]+)*\)$/.test(pattern)){
+			return pattern.replace(/[a-z]/g, c => '['+c+c.toUpperCase()+']') }
+		return pattern
+			.replace(/([a-z]+)/g,
 				function(e){ 
 					return e +'|'+ e.toUpperCase() }) },
 	set imageFilePattern(value){
