@@ -84,3 +84,80 @@ test('moving the current image to the bottom keeps focus on its neighbour', () =
 	assert.deepEqual(ribbons(ig), [['a'], ['b', 'd'], ['c', 'e']])
 	assert.equal(ig.current, 'd')
 })
+
+function state(ig){
+	return {
+		ribbons: ribbons(ig),
+		base: ig.data.getRibbonOrder('base'),
+		order: [...ig.data.order],
+		current: ig.current,
+		marked: ig.data.tags.values('marked'),
+		bookmarks: ig.data.tags.values('bookmark'),
+	}
+}
+
+for(const move of ['shiftImageUpNewRibbon', 'shiftImageDownNewRibbon']){
+	test(move + ' is undone and redone one gesture at a time', () => {
+		const ig = editor()
+		ig.data.tag('marked', 'c').tag('bookmark', 'd')
+		const before = state(ig)
+		ig[move]()
+		const once = state(ig)
+		ig[move]()
+		const twice = state(ig)
+		ig.undo()
+		assert.deepEqual(state(ig), once)
+		ig.undo()
+		assert.deepEqual(state(ig), before)
+		ig.redo()
+		assert.deepEqual(state(ig), once)
+		ig.redo()
+		assert.deepEqual(state(ig), twice)
+	})
+}
+
+test('undo recreates the source ribbon and its base identity after the last image moves', () => {
+	const ig = threeRibbons()
+	ig.data.setBase('a')
+	const before = state(ig)
+	const base = ig.base
+	ig.shiftImageToBottom('a')
+	const after = state(ig)
+	assert.deepEqual(after.ribbons, [['b', 'c', 'd'], ['a', 'e']])
+	ig.undo()
+	assert.deepEqual(state(ig), before)
+	assert.equal(ig.base, base)
+	ig.redo()
+	assert.deepEqual(state(ig), after)
+})
+
+test('undoing a vertical move restores a removed middle ribbon', () => {
+	const ig = threeRibbons()
+	ig.shiftImageUp('b')
+	ig.shiftImageDown('d')
+	const before = state(ig)
+	ig.shiftImageDown()
+	ig.undo()
+	assert.deepEqual(state(ig), before)
+})
+
+test('batch redo replays dependent gestures in chronological order', () => {
+	const ig = threeRibbons()
+	const before = state(ig)
+	ig.shiftImageToTop()
+	ig.shiftImageDownNewRibbon()
+	const after = state(ig)
+	ig.undo(2)
+	assert.deepEqual(state(ig), before)
+	ig.redo(2)
+	assert.deepEqual(state(ig), after)
+})
+
+test('undo restores an empty ribbon pruned by a vertical move', () => {
+	const ig = editor()
+	ig.data.newRibbon('c', 'below')
+	const before = state(ig)
+	ig.shiftImageUp()
+	ig.undo()
+	assert.deepEqual(state(ig), before)
+})

@@ -2319,7 +2319,8 @@ var JournalActions = actions.Actions({
 				count = c }
 
 			this.runJournal(
-				rjournal.splice(l-count || 0, count),
+				// Undo pushes the most recent action first.
+				rjournal.splice(l-count || 0, count).reverse(),
 				// skip actions not undoable and push them back to the journal...
 				function(e){
 					var redo = e.undone

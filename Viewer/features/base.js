@@ -839,6 +839,44 @@ var undoShift = function(undo){
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
 
+// A vertical move can delete a ribbon when its last image leaves.
+// Keep the affected image IDs and the ribbon layout, not a copy of the index.
+var undoVerticalShift = {
+	nestedUndo: 'drop',
+	undoable: function(entry){
+		// The journal calls this again when undoing the action.
+		if(entry.sources){
+			return true }
+		var data = this.data
+		var sources = new Map()
+		for(var gid of data.normalizeGIDs(entry.args[0] ?? entry.current)){
+			var ribbon = data.getRibbon(gid)
+			if(ribbon == null){
+				return false }
+			if(!sources.has(ribbon)){
+				sources.set(ribbon, []) }
+			sources.get(ribbon).push(gid) }
+		entry.sources = [...sources]
+		entry.ribbons = data.ribbon_order.slice()
+		entry.base = data.base
+		return entry.sources.length > 0 },
+	undo: function(entry){
+		var data = this.data
+		for(var [ribbon, images] of entry.sources){
+			data.placeImage(images, ribbon, 'keep') }
+		// placeImage appends missing ribbons and clears all empty ones.
+		for(var [i, ribbon] of entry.ribbons.entries()){
+			if(!(ribbon in data.ribbons)){
+				data.ribbons[ribbon] = []
+				data.ribbon_order.splice(i, 0, ribbon)
+			} else if(data.ribbon_order[i] != ribbon){
+				data.shiftRibbon(ribbon, i) } }
+		data.base = entry.base
+		this.shiftImage(entry.args[0] ?? entry.current)
+		this.reload && this.reload(true) },
+}
+
+
 var BaseEditActions = 
 module.BaseEditActions = 
 actions.Actions({
@@ -913,7 +951,7 @@ actions.Actions({
 			will shift to the next or previous image in the current
 			ribbon depending on current direction.
 		`,
-		{undo: undoShift('shiftImageDown')},
+		undoVerticalShift,
 		function(target){ 
 			// by default we need to focus another image in the same ribbon...
 			if(target == null){
@@ -931,7 +969,7 @@ actions.Actions({
 			will shift to the next or previous image in the current
 			ribbon depending on current direction.
 		`,
-		{undo: undoShift('shiftImageUp')},
+		undoVerticalShift,
 		function(target){ 
 			// by default we need to focus another image in the same ribbon...
 			if(target == null){
@@ -942,17 +980,13 @@ actions.Actions({
 			// if a specific target is given, just shift it...
 			} else {
 				this.data.shiftImageDown(target) } }],
-	// NOTE: we do not need undo here because it will be handled by 
-	// 		corresponding normal shift operations...
-	// XXX .undoLast(..) on these for some reason skips...
-	// 		...e.g. two shifts are undone with three calls to .undoLast()...
 	shiftImageUpNewRibbon: ['Edit|Image/Shift image up to a new empty ribbon',
-		{journal: true},
+		undoVerticalShift,
 		function(target){
 			this.data.newRibbon(target)
 			this.shiftImageUp(target) }],
 	shiftImageDownNewRibbon: ['Edit|Image/Shift image down to a new empty ribbon',
-		{journal: true},
+		undoVerticalShift,
 		function(target){
 			this.data.newRibbon(target, 'below')
 			this.shiftImageDown(target) }],
@@ -972,32 +1006,18 @@ actions.Actions({
 				this.direction = 'right' }
 			this.data.shiftImageRight(target) 
 			this.focusImage() }],
-	// XXX these are effectively identical...
-	// XXX when shifting the first image in ribbon alignment is a bit off...
-	// XXX add undo...
-	// XXX BUG: after move the wrong image is centered...
-	// XXX BUG: sometimes inconsistent state after...
-	// XXX ASAP: add animation...
 	shiftImageToTop: ['Edit|Image/Shift image to top ribbon',
+		undoVerticalShift,
 		function(target){
-			console.warn('shiftImageToTop(..)/shiftImageToBottom(..): need proper undo.')
-			if(target == null){
-				var cur = this.current
-				var next = this.getNextFocused(cur)
-				this.data.shiftImage(cur, 0, 'vertical')
-				this.focusImage(next) 
-			} else {
-				this.data.shiftImage(target, 0, 'vertical') } }],
+			var next = target == null && this.getNextFocused(this.current)
+			this.shiftImageTo(target ?? this.current, 0, 'vertical')
+			target == null && this.focusImage(next) }],
 	shiftImageToBottom: ['Edit|Image/Shift image to bottom ribbon',
+		undoVerticalShift,
 		function(target){
-			console.warn('shiftImageToTop(..)/shiftImageToBottom(..): need proper undo.')
-			if(target == null){
-				var cur = this.current
-				var next = this.getNextFocused(cur)
-				this.data.shiftImage(cur, -1, 'vertical')
-				this.focusImage(next) 
-			} else {
-				this.data.shiftImage(target, -1, 'vertical') } }],
+			var next = target == null && this.getNextFocused(this.current)
+			this.shiftImageTo(target ?? this.current, -1, 'vertical')
+			target == null && this.focusImage(next) }],
 		/*
 		shiftImageToBase: ['Edit|Image/Shift image to base robbon',
 			function(){}],
@@ -1206,8 +1226,6 @@ core.ImageGridFeatures.Feature({
 			'shiftImageDown',
 			'shiftImageLeft',
 			'shiftImageRight',
-			'shiftImageToTop',
-			'shiftImageToBottom',
 			'shiftImageToBase',
 		], 
 			function(){ this.shiftImage.apply(this, [].slice(arguments, 1))}],
