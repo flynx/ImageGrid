@@ -18,6 +18,7 @@ media
 │   └── my
 │       └── work
 │           ├── sync-flash.sh
+│           ├── transfer.cjs
 │           ├── process-archive.sh
 │           ├── process-archive.cjs
 │           ├── compress-archive.sh
@@ -30,7 +31,7 @@ media
 
 For the scripts to function they need the following in path:
 - Node.js 24 or later (the Viewer CLI runtime, no additional npm packages)
-- exiftool and, for low-resolution previews, vips
+- rsync (or pass `--cp`), Bash, exiftool and, for low-resolution previews, vips
 - btrfs-utils (for the btrfs filesystem support)
 
 And the ImageGrid Viewer CLI (the `ig` utility) either linked or globally 
@@ -56,14 +57,14 @@ to the archive structure and basics.
 
 
 
-### `sync-archive.sh`
+### `sync-flash.sh`
 
 Ingest media into the archive and prepare it for further steps in the 
 workflow
 
 This script can be run interactively:
 ```shell
-$ ./sync-archive.sh
+$ ./sync-flash.sh
 ```
 
 This will:
@@ -74,6 +75,20 @@ This will:
 - Prepare the archive for further work via `process-archive.sh`
 - Compress the archive via `compress-archive.sh`
 
+
+Run in the archive work directory. For a two-card shoot, run
+`./sync-flash.sh --multi --no-compress /Volumes/CardA Trip`, then
+`./sync-flash.sh --multi --last --no-compress /Volumes/CardB Trip`.
+Each card is copied to a hidden pending directory. SHA-256 covers all names,
+empty directories, hidden files and file bytes before and after the copy.
+Links and special files stop import. A failed transfer stops processing.
+Keep the card unchanged and repeat the same command with
+`--resume "/path/to/.ig-pending-..."` before the drive argument.
+The first card is left in place. Completed transfers have a hidden
+`.ig-verified-*` record. After a later indexing failure, retry
+`process-archive.sh` on the existing shoot instead of copying again.
+Compression is enabled where supported unless `--no-compress` is set.
+A local snapshot hook still runs after a successful build if present.
 
 ### `process-archive.sh`
 
@@ -112,13 +127,13 @@ $ ./compress-archive.sh [FLAGS] PATH
 
 This is designed to selectively compress uncompressed raw files (Sony) achiving +/- 2x compression factor.
 
-By default this uses filesystem compression, supporting ntfs (on windows) and btrfs transparent native compression, but can be configured to use various archiving formats.
+By default this uses filesystem compression, supporting ntfs (on windows) and btrfs transparent native compression, but can be configured to use various archiving formats. Both gzip and bzip2 keep the input file.
 
 
 
 ### `update-exif.sh`
 
-Update EXIF of output previews from corresponding .psd / RAW files.
+Update EXIF from the matching PSD or use `--raw` for ARW in the parent or one level below it. The original JPEG is kept with the suffix `_original`. Missing or ambiguous sources and existing backups stop the update.
 
 ```shell
 $ ./update-exif.sh [FLAGS] PATH

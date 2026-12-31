@@ -50,3 +50,56 @@ test('skip-all, missing inputs, escaped paths, symlink destinations and cache er
 		assert.notEqual(run('process-archive',...args).status,0, args.join(' ')) }
 	assert.deepEqual(fs.readdirSync(file('bin')),['ig'])
 })
+
+test('a failed second card cannot start processing, resume checks content and keeps card one', unix, t => {
+	const {file,write,read,run} = fixture(t)
+	write('drives/first/DCIM/file 1.JPG','first')
+	write('drives/first/.hidden','hidden')
+	write('drives/second/DCIM/file 1.JPG','second')
+	const args = ['-m','--cp','--verify','--no-compress','-b',file('drives')]
+	const sync = (...rest) => run('sync-flash',...args,...rest)
+	const first = sync('first','Test')
+	assert.equal(first.status,0,first.stderr)
+	const shoot = fs.readdirSync(file('.')).find(n=>n.startsWith('- '))
+	const files = () => fs.readdirSync(file(shoot))
+	const cards = () => files().filter(n=>!n.startsWith('.'))
+	assert.equal(read(shoot+'/'+cards()[0]+'/.hidden'),'hidden')
+	write('bin/cp','#!/bin/sh\nexit 32\n')
+	const failed = sync('--last','second','Test')
+	assert.notEqual(failed.status,0)
+	assert.doesNotMatch(failed.stdout,/Archive complete/)
+	const pending = file(shoot+'/'+files().find(n=>n.startsWith('.ig-pending-')))
+	const retry = card => sync('--last','--resume',pending,card,'Test')
+	assert.notEqual(retry('first').status,0)
+	write('bin/cp','#!/bin/sh\nmkdir -p "$3/DCIM"\necho wrong > "$3/DCIM/file 1.JPG"\n')
+	assert.match(retry('second').stderr,/Verification failed/)
+	assert.equal(cards().length,1)
+	fs.unlinkSync(file('bin/cp'))
+	const done = retry('second')
+	assert.equal(done.status,0,done.stderr)
+	assert.deepEqual(cards().filter(n=>/^\d/.test(n)).map(n=>read(shoot+'/'+n+'/DCIM/file 1.JPG')),['first','second'])
+	assert.equal(files().filter(n=>n.startsWith('.ig-verified-')).length,2)
+})
+
+test('compression keeps originals, quotes filenames and reports existing output', unix, t => {
+	const {write,read,run} = fixture(t)
+	const name = 'shoot/quote"$ (a)\n01.ARW'
+	write(name,'original')
+	const args = ['compress-archive','--gzip','shoot']
+	const first = run(...args)
+	assert.equal(first.status,0,first.stderr)
+	assert.equal(read(name),'original')
+	assert.notEqual(run(...args).status,0)
+	assert.equal(read(name),'original')
+})
+
+test('EXIF update refuses ambiguous sources and preserves unrelated sidecars', unix, t => {
+	const {write,read,run} = fixture(t)
+	write('shoot/preview/a.jpg','photo')
+	write('shoot/preview/old.exv','notes')
+	write('shoot/card 1/a.ARW','a')
+	write('shoot/card 2/a.ARW','b')
+	assert.match(run('update-exif','--raw','shoot').stderr,/ambiguous/)
+	assert.equal(read('shoot/preview/a.jpg'),'photo')
+	assert.equal(read('shoot/preview/old.exv'),'notes')
+})

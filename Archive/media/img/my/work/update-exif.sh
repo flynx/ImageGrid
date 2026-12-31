@@ -1,101 +1,38 @@
 #!/usr/bin/env bash
-
-DIR=`pwd`
-
-printhelp(){
-	echo "Usage: `basename $0` [ARGUMENTS] [PATH]"
-	echo
-	echo "Arguments:"
-	echo "	-h --help	- print this help and exit."
-	#echo "	-p --psd	- source metadad from psd file (default)."
-	#echo "	-r --raw	- source metadad from raw file."
-	echo
-}
-
-while true ; do
-	case $1 in
-		-h|--help)
-			printhelp
-			exit
-			;;
-		# XXX
-		-r|--raw)
-			shift
-			break
-			;;
-		# XXX
-		-p|--psd)
-			shift
-			break
-			;;
-		*)
-			break
-			;;
-	esac
-done
-
-
-# XXX TODO:
-# 	- add support for multiple raw formats...
-# 	- handle multiple hits -- preferably automatically...
-# 	- 
-_exifup(){
-	local PREVIEW_DIR=$1
-	if ! [ -e "$PREVIEW_DIR" ] ; then
-		return 1
-	fi
-	cd "${PREVIEW_DIR}"
-	# XXX only jpg???
-	local imgs=(*.jpg)
-	# XXX
-	for img in "${imgs[@]}" ; do
-		local name="${img%.jpg}"
-		local targets=("$(find . -name "${name}.ARW")")
-		if [[ ${#targets[@]} > 1 ]] ; then
-			# XXX multiple candidates -> select one... 
-			# XXX
-			echo '!!!!!!!!!!!'
-		fi
-		# XXX
-		exiv2 ex "${target[0]}"
-		mv "${target[0]%.ARW}.exv" .
-		exiv2 -k in "${img}"
-		rm -f *.exv
+# Match each JPEG to exactly one source. ExifTool retains the original JPEG.
+set -eo pipefail
+raw=
+case "$1" in
+	-h|--help) echo "Usage: update-exif.sh [-p|--psd|-r|--raw] [PATH]"; exit ;;
+	-p|--psd) shift ;;
+	-r|--raw) raw=1; shift ;;
+esac
+[[ $# -le 1 ]] || exit 1
+cd -- "${1:-.}"
+find . -type d -name '.ig-pending-*' -prune -o -type d -name preview -print0 |
+	while IFS= read -r -d '' dir; do
+		parent=${dir%/*}
+		[[ ! -L "$parent/hi-res" ]] || exit 1
+		for image in "$dir"/*.jpg "$parent"/hi-res/*.jpg; do
+			[[ -f $image && ! -L $image ]] || continue
+			name=${image##*/}
+			stem=${name%.jpg}
+			if [[ $raw ]]; then
+				candidates=("$parent/$stem".{ARW,arw} "$parent"/*/"$stem".{ARW,arw})
+			else
+				candidates=("$parent/$stem".{psd,PSD})
+			fi
+			sources=()
+			for candidate in "${candidates[@]}"; do
+				[[ -f $candidate && ! -L $candidate ]] || continue
+				if [[ ${#sources[@]} == 0 || ! $candidate -ef ${sources[0]} ]]; then
+					sources+=("$candidate")
+				fi
+			done
+			if [[ ${#sources[@]} != 1 || -e ${image}_original || -L ${image}_original ]]; then
+				echo "Missing or ambiguous source, or existing backup: $image" >&2
+				exit 1
+			fi
+			exiftool -P -tagsFromFile "${sources[0]}" -EXIF:all "$image" </dev/null
+		done
 	done
-}
-
-# XXX add support for getting exif from raw...
-#	...this can lead to multiple hits, need a way to decide which 
-#	one to use...
-exifup(){
-	local PREVIEW_DIR=$1
-	if [ -e "$PREVIEW_DIR" ] ; then
-		echo doing: `pwd`
-		exiv2 ex *.psd 2> /dev/null
-		mv *.exv "$PREVIEW_DIR" 2> /dev/null
-		cd "$PREVIEW_DIR"
-		exiv2 -k in *.jpg 2> /dev/null
-		rm -f *.exv
-		cd ..
-	fi
-	true
-}
-
-IFS=$'\n'
-if [[ $1 != "" ]] ; then
-	if ! [ -d "$1" ] ; then
-		echo "\"$1\": is not a directory."
-		exit 1
-	fi
-	DIRS=($(find "$1" -name 'preview'))
-else
-	DIRS=($(find . -name 'preview'))
-fi
-for d in "${DIRS[@]}" ; do
-	cd "$d"
-	cd ..
-	exifup ./preview/
-	exifup ./hi-res/
-	cd "$DIR"
-done
-
