@@ -66,11 +66,22 @@ async function test(){
 			if(!ig.confirmClose()){
 				throw new Error('Unedited folders should close without prompting') }
 			const selected = ig.data.order[1]
-			ig.shiftImageUp(selected)
-			ig.data.tag('pick', selected)
-			ig.close()
+			ig.focusImage(selected)
+			ig.clearJournal()
 			return {dir, out, selected}
 		}, home)
+		await app.browserWindow(page).then(win => win.evaluate(w => w.focus()))
+		for(const [key, count] of [['Shift+ArrowUp', 2], ['u', 1], ['Shift+U', 2]]){
+			await page.keyboard.press(key)
+			await page.waitForFunction(([count, gid]) =>
+				ig.data.ribbon_order.length === count
+				&& (count === 1 || ig.data.getImages('first')[0] === gid),
+				[count, result.selected], {timeout: 5000})
+			console.log('Verified', key) }
+		await page.evaluate(selected => {
+			ig.data.tag('pick', selected)
+			ig.close()
+		}, result.selected)
 		for(let i = 0; i < 50 && !await app.evaluate(() => globalThis.discardPrompts); i++){
 			await delay(50) }
 		assert.equal(await app.evaluate(() => globalThis.discardPrompts), 1)
@@ -113,6 +124,21 @@ async function test(){
 				return [await clipboard.readText(), image.getSize()] })
 			assert.deepEqual(copied, [expected, {width:240, height:320}])
 			console.log('Copied the rotated photo and its path') }
+		// Exercise the window handlers synchronously. A manual pause must
+		// survive a focus change, even after an automatic pause and resume.
+		const playback = await page.evaluate(() => {
+			ig.toggleSlideshow('on')
+			function dispatch(name){
+				window.dispatchEvent(new Event(name))
+				return ig.toggleSlideshowTimer('?') }
+			try {
+				const states = [dispatch('blur'), dispatch('focus')]
+				ig.toggleSlideshowTimer('paused')
+				return [...states, dispatch('blur'), dispatch('focus')]
+			} finally {
+				ig.toggleSlideshow('off') } })
+		assert.deepEqual(playback, ['paused', 'running', 'paused', 'paused'])
+		await checkDroppedFiles(page, home, result.dir)
 		console.log('Desktop package verified on', process.platform, process.arch)
 	} finally {
 		// Do not strand a failed test behind the intercepted cancel response.
@@ -120,6 +146,58 @@ async function test(){
 		await app?.close()
 		clearTimeout(timeout)
 		fs.rmSync(home, {recursive: true, force: true, maxRetries: 5}) }
+}
+
+// Use real disk-backed File objects so webUtils.getPathForFile goes through
+// Electron. The HTML drop event itself is synthetic and needs no OS drag UI.
+async function checkDroppedFiles(page, home, source){
+	const cards = path.join(home, 'Cards')
+	const files = ['red', 'blue'].map(color => {
+		const file = path.join(cards, color, 'Кадр 01.jpg')
+		fs.mkdirSync(path.dirname(file), {recursive:true})
+		fs.copyFileSync(path.join(source, color + '.jpg'), file)
+		return file })
+	await page.evaluate(() => {
+		const input = document.createElement('input')
+		input.type = 'file'
+		input.multiple = true
+		input.id = 'test-drop'
+		document.body.append(input) })
+	await page.locator('#test-drop').setInputFiles(files)
+	const loaded = await page.evaluate(() => {
+		const input = document.querySelector('#test-drop')
+		const dataTransfer = new DataTransfer()
+		for(const file of input.files){ dataTransfer.items.add(file) }
+		dataTransfer.items.add(new File(['test'], 'notes.txt', {type:'text/plain'}))
+		ig.ribbons.viewer[0].dispatchEvent(new DragEvent('drop',
+			{dataTransfer, bubbles:true, cancelable:true}))
+		input.remove()
+		return ig.data.order.map(gid => ig.images[gid].path) })
+	assert.deepEqual(loaded.map(name => path.normalize(name)), files)
+	// Check the shell arguments without opening a file manager on the host.
+	const revealed = await page.evaluate(() => {
+		const shell = requirejs('electron').shell
+		const original = shell.showItemInFolder
+		const calls = []
+		try {
+			shell.showItemInFolder = file => calls.push(file)
+			for(const gid of ig.data.order){ ig.showInFolder(gid) }
+			return calls
+		} finally {
+			shell.showItemInFolder = original } })
+	assert.deepEqual(revealed, files)
+	const dest = path.join(home, 'Dropped')
+	await page.evaluate(async path => { await ig.exportIndex({path}) }, dest)
+	fs.renameSync(cards, cards + '-offline')
+	const paths = await page.evaluate(async path => {
+		await ig.loadIndex(path)
+		return ig.data.order.map(gid => ig.images[gid].path) }, dest)
+	assert.equal(paths.length, 2)
+	for(const [i, name] of paths.entries()){
+		assert.ok(!path.isAbsolute(name))
+		assert.deepEqual(fs.readFileSync(path.join(dest, name)),
+			fs.readFileSync(path.join(source, ['red.jpg', 'blue.jpg'][i]))) }
+	console.log('Reopened dropped photos with duplicate names offline')
 }
 
 test().catch(err => {
