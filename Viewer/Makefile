@@ -61,7 +61,7 @@
 ## 	APP_BIN		- App binary name (ignored for MacOS)
 ##
 ## 	TARGET_OS	- target OS (win32, linux, darwin)
-## 	ARCH		- target achitecture (ia32, x86, x64, ...)
+## 	ARCH		- target architecture (x64 or arm64, defaults to Node)
 ##
 ## 	ELECTRON_DOWNOAD_URL
 ## 			- URL to download electron binary
@@ -240,44 +240,13 @@ ELECTRON_DIST ?= electron-$(ELECTRON_VERSION)-$(TARGET_OS)-$(ARCH).zip
 BUILD_MODE ?= in-place
 
 
-# OS-specific stuff...
-ifeq ($(OS),Windows_NT)
-	# NOTE: this is electron naming convention...
-	TARGET_OS ?= win32
-	NW_OS ?= win
+# Match the native modules selected by npm ci, including under Rosetta.
+TARGET_OS ?= $(shell node -p "process.platform")
+ARCH ?= $(shell node -p "process.arch")
+NW_OS ?= $(patsubst darwin,osx,$(patsubst win32,win,$(TARGET_OS)))
 
-	# set arch...
-	ifeq ($(PROCESSOR_ARCHITEW6432),AMD64)
-		ARCH ?= x64
-	else
-		ifeq ($(PROCESSOR_ARCHITECTURE),AMD64)
-			ARCH ?= x64
-		endif
-		ifeq ($(PROCESSOR_ARCHITECTURE),x86)
-			ARCH ?= ia32
-		endif
-	endif
-
-else
-	ifeq ($(shell uname -s),Linux)
-		TARGET_OS ?= linux
-		NW_OS ?= $(TARGET_OS)
-	endif
-	ifeq ($(shell uname -s),Darwin)
-		TARGET_OS ?= darwin
-		NW_OS ?= osx
-	endif
-
-	# set arch...
-	ifeq ($(shell uname -m),x86_64)
-		ARCH ?= x64
-	endif
-	ifeq ($(shell uname -m),arm64)
-		ARCH ?= arm64
-	endif
-	ifneq ($(filter %86,$(shell uname -p)),)
-		ARCH ?= ia32
-	endif
+ifneq ($(filter ia32 x86 arm armv7l,$(ARCH)),)
+$(error Electron 45 desktop builds require a 64-bit target)
 endif
 
 
