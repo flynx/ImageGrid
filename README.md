@@ -2,7 +2,7 @@
 
 **A digital contact sheet for photographers.** Build a sequence in one row while the rest of the shoot stays in view. Move a frame up to try it in the sequence, or back down to try another.
 
-[Download a test build for macOS, Windows or Linux](https://github.com/wotori/ImageGrid/pull/1) · [Open the ZIP](Viewer/doc/build-review.md) · [Save and recover an edit](Viewer/doc/index-guide.md)
+[Download a test build for macOS, Windows or Linux](https://github.com/wotori/ImageGrid/pull/1) · [Open the ZIP](Viewer/doc/build-review.md) · [Save and recover an edit](Viewer/doc/index-guide.md) · [Project history](CHANGELOG.md)
 
 ![ImageGrid showing thirteen street photographs on three ribbons. A red frame surrounds five boys in the middle row.](Viewer/doc/images/naples-ribbons.jpg)
 
