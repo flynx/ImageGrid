@@ -12,6 +12,16 @@ The Viewer asks before discarding an edited selection on close. Changing folders
 
 Use one writer at a time, including the command line. If your local clock is behind the latest saved edit, ImageGrid refuses to record a new edit under an earlier date. Check the date and time zone or export to a fresh folder. Older versions timestamp saves to the second. New saves include milliseconds. If you switch back to an older version, work on a copy or wait until the next second before saving. An older save made in the same second can sort before its own starting point.
 
+## Add photos and check replacements
+
+Use **Load index** and return to the full archive before synchronizing the directory. Leave crops and collections first. When a missing photo is removed, synchronization also removes it from saved collections and named orders. A later addition with the same filename gets a new identity. The old preview files remain available to earlier revisions.
+
+**Load images** starts a fresh edit. It ignores the existing index’s previews so an old thumbnail cannot identify an unrelated photo. This may take longer on a large folder.
+
+If you see **Original changed since indexing**, stop and check the full-resolution photo against your backup. The file size or modification time differs from the saved record. Even a timestamp change alone can trigger this warning. Keep both versions. For a different photo, give it a new filename and restore the original from a backup with its timestamps intact before synchronizing again. For an intentional edit, keep it under a distinct filename alongside the original. Work on a copy if you need to rebuild the index.
+
+These checks cannot establish identity if both size and modification time are unchanged, if old records lack the corresponding fields, or if the original is offline. Verify full-resolution photos before delivery.
+
 ## Back up and restore
 
 Close ImageGrid and copy each source folder to a separate drive. Include hidden files. Back up any linked originals outside those folders separately. On macOS or Linux, choose a new destination outside the source tree.

@@ -208,6 +208,9 @@ module.IndexFormat = core.ImageGridFeatures.Feature({
 // FS Info... (XXX cleanup???)
 
 var FileSystemInfoActions = actions.Actions({
+	verifyCachedPreview: ['- File/',
+		function(img){
+			return verifyPreviewSource(img, img.base_path || this.location.path || '.') }],
 })
 
 
@@ -301,6 +304,40 @@ async function findMissing(context, check_previews){
 		if(change.original && !found.has(change.root)){
 			throw new Error('No originals found. Check the source before removing images: '+ change.root) } }
 	return changes }
+
+
+// A fresh scan knows paths, not which old previews or selections belong
+// to those files. Allocate new identities without scanning every old ID.
+function freshImages(existing){
+	var ids = new data.Data()
+	var incoming = new images.Images()
+	return {
+		images: incoming,
+		add: function(img){
+			var gid
+			do { gid = ids.newGID() }
+			while(gid in existing || gid in incoming)
+			img.id = gid
+			incoming[gid] = img
+			return gid } } }
+
+
+// A file replaced between scans still has the same path. Its old preview
+// can disclose a different photo. Do not silently reassign the saved edit.
+function checkPreviewSource(img, stat){
+	if(!stat || !img.preview || !Object.keys(img.preview).length){ return }
+	var saved = new Date(img.mtime).getTime()
+	if((Number.isFinite(img.size) && img.size !== stat.size) ||
+			(img.mtime && Number.isFinite(saved) && stat.mtime && saved !== stat.mtime.getTime())){
+		throw new Error('Original changed since indexing: '+img.path
+			+'. Verify the original or import the replacement under a new name before using cached previews.') } }
+
+async function verifyPreviewSource(img, base){
+	if(!img.path || !img.preview || !Object.keys(img.preview).length){ return }
+	try { checkPreviewSource(img, await fse.stat(pathlib.resolve(base, img.path))) }
+	catch(err){
+		// The Viewer also supports offline originals with local previews.
+		if(err.code !== 'ENOENT'){ throw err } } }
 
 
 function removeFromView(view, gids, removed){
@@ -644,11 +681,16 @@ var FileSystemLoaderActions = actions.Actions({
 			return this.getImagesInPath(
 					path, 
 					that.config['image-file-read-stat'],
-					that.config['image-file-skip-previews'],
+					true,
 					logger)
 				// load the data...
-				.then(function(imgs){
-					logger && logger.emit('loaded', imgs.keys()) 
+				.then(async function(imgs){
+					// Only Load index can establish ownership of an old cache.
+					if(await fse.pathExists(pathlib.join(path, that.config['index-dir']))){
+						var fresh = freshImages(imgs)
+						imgs.forEach((gid, img) => fresh.add(img))
+						imgs = fresh.images }
+					logger && logger.emit('loaded', imgs.keys())
 					return that.loadOrRecover({
 							images: imgs,
 							data: data.Data.fromArray(imgs.keys()),
@@ -765,10 +807,9 @@ var FileSystemLoaderActions = actions.Actions({
 			if(this.cropped || this.collection){
 				return Promise.reject(new Error('Synchronize from the full archive, outside a crop or collection')) }
 			// cache the loaded images...
-			var loaded = new Set(this.images
-				.map(function(gid, img){ 
-					return img.path }))
-			//var base_pattern = RegExp('^'+path)
+			var loaded = new Map()
+			this.images.forEach(function(gid, img){
+				if(img.path){ loaded.set(pathlib.normalize(img.path), img) } })
 
 			return this.getImagesInPath(
 					path, 
@@ -780,10 +821,7 @@ var FileSystemLoaderActions = actions.Actions({
 					checkScan()
 					var added = []
 					var skipped = []
-					var incoming = new images.Images()
-					// Generate fresh IDs without scanning the entire archive
-					// for each candidate. Check both image maps below.
-					var ids = new data.Data()
+					var fresh = freshImages(that.images)
 					var progress = function(){
 						skipped.length > 0
 							&& logger.emit('skipped', skipped)
@@ -799,24 +837,13 @@ var FileSystemLoaderActions = actions.Actions({
 						Date.now() - t > 200
 							&& (t = Date.now())
 							&& progress()
-						// NOTE: we do not need to normalize anything as
-						// 		both the current path and loaded paths 
-						// 		came from the same code...
-						// XXX is this good enough???
-						// 		...might be a good idea to compare absolute
-						// 		paths...
-						if(loaded.has(img.path) 
-								|| loaded.has(pathlib.normalize(img.path))){
+						var existing = loaded.get(pathlib.normalize(img.path))
+						if(existing){
+							if(img.mtime){ checkPreviewSource(existing, img) }
 							skipped.push(gid)
 						} else {
-							// A path and its directory position can both be reused.
-							// Leave retired IDs and their cached previews to history.
-							do { gid = ids.newGID() }
-							while(gid in that.images || gid in incoming)
-							img.id = gid
-							incoming[gid] = img
-							added.push(gid) } })
-					imgs = incoming
+							added.push(fresh.add(img)) } })
+					imgs = fresh.images
 
 					// finalize progress...
 					if(logger){
@@ -2381,6 +2408,8 @@ var FileSystemWriterActions = actions.Actions({
 					delete img.base_path
 					if(img.type == 'virtual'){
 						continue }
+					await verifyPreviewSource(img, base)
+					checkSession()
 					var original = img.path
 					var previews = img.preview || {}
 					var sizes = Object.keys(previews)
@@ -2458,6 +2487,10 @@ var FileSystemWriterActions = actions.Actions({
 						await fse.access(to)
 					} else {
 						await copyExport(pathlib.resolve(base, primary), to, logger) }
+					// The exported primary can itself be a reduced preview.
+					var written = await fse.stat(to)
+					img.size = written.size
+					img.mtime = written.mtime
 
 					for(var size of sizes){
 						var preview = previews[size]
@@ -2578,6 +2611,9 @@ var FileSystemWriterActions = actions.Actions({
 							await fse.access(to)
 						} else {
 							var preview = that.images.getBestPreview(gid, size)
+							if(preview.size != 'Original'){
+								await verifyPreviewSource(img, img.base_path || base_dir || '.')
+								checkSession() }
 							var from = pathlib.resolve(img.base_path || base_dir || '.', preview.url)
 							await copyExport(from, to, logger) } }
 					if(level_dir){

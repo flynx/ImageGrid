@@ -229,6 +229,19 @@ async function checkFreshEdits(viewer, home){
 			for(const [name] of files){
 				ig.focusImage(ig.data.order.find(id => path.basename(ig.images[id].path) === name))
 				await ig.copy() }
+			// A stale preview would put a different frame on the clipboard.
+			const current = ig.images[ig.current]
+			const saved = current.mtime
+			current.preview = {'200px': './frame A.jpg'}
+			current.mtime = new Date(0)
+			try {
+				await ig.copy(200)
+				throw Error('Copy accepted a stale preview')
+			} catch(err){
+				if(!String(err).includes('Original changed since indexing')){ throw err }
+			} finally {
+				current.mtime = saved
+				delete current.preview }
 		} finally {
 			if(old){ Object.defineProperty(clipboard,'write',old) }
 			else { delete clipboard.write } }

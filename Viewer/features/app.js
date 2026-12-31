@@ -420,13 +420,15 @@ var ElectronHostActions = actions.Actions({
 			// A literal '%' or '#' is part of the filename. Only encode
 			// the image source, leaving the clipboard text usable as a path.
 			var source = isURL ? path : url.pathToFileURL(path).href
-			var copying = new Promise(function(resolve, reject){
+			var verify = !isURL && preview.size != 'Original' && this.verifyCachedPreview ?
+				this.verifyCachedPreview(img) : Promise.resolve()
+			var copying = verify.then(() => new Promise(function(resolve, reject){
 				img2canvas({...img, url: source}, function(canvas){
 					canvas.toBlob(function(blob){
 						blob ? resolve(blob) : reject(new Error('Cannot encode image'))
 					}, 'image/png')
 				}, reject)
-			}).then(function(blob){
+			})).then(function(blob){
 				return navigator.clipboard.write([new ClipboardItem({
 					'image/png': blob,
 					'text/plain': new Blob([path], {type: 'text/plain'}),
