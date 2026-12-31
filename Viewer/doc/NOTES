@@ -3,15 +3,8 @@
 Initial build
 =============
 
-The `Makefile` handles all the dependencies in all cases but the first 
-run on a clean system can take a while because `make` uses `npx` to 
-bootstrap the required apps/libs.
-
-It is recommended for a clean setup to either run make twice or run an
-`npm install` first, this needs to be done to avoid version leaking 
-from the bootstrapped or global node packages to the build as defined by 
-`package.json`
-
+Run `npm ci` and `make dev` from Viewer before starting development.
+See doc/build-review.md for platform tools and packaging instructions.
 
 
 Version numbers

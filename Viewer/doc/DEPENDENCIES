@@ -44,13 +44,11 @@ Electron / node app:
 			  	migration to exifreader is planned.
 - exiftool		- metadata reader (full metadata reader)
 - app-module-path	- add to node's require search path
-- v8-compile-cache	- v8 require optimization
 - cli-progress		- CLI progress bar
 - colors		- CLI text colors
+- Node built-ins	- fs.promises.glob, module.enableCompileCache
 - fs-extra		- extend node's fs module (revise)
 - fs-walk
-- glob			- glob implementation
-- wildglob		- glob implementation (is this used?)
 
 - pouchdb		- standalone in-browser CouchDB (not used yet)
 - async-json

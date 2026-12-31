@@ -1,0 +1,62 @@
+# Saving and recovering an ImageGrid archive
+
+The hidden `.ImageGrid` folder holds your edit history, including ribbon order, tags, marks, bookmarks and collections. Some saves contain only changes since an earlier save. Keep the whole folder together with the original photographs and any sidecars.
+
+## Save a session
+
+Use **File → Save** (Ctrl+S) and wait for the save to finish before closing the window or ejecting a drive. If you made more edits during the save, save again. If a save fails, keep the window open, check free space, permissions and the drive connection, then retry. **File → Save with comment…** helps you find a particular edit later.
+
+The Viewer asks before discarding an edited selection on close. Changing folders and switching history entries can replace the active selection. Save first.
+
+Use one writer at a time, including the command line. Older versions timestamp saves to the second. New saves include milliseconds. If you switch back to an older version, work on a copy or wait until the next second before saving. An older save made in the same second can sort before its own starting point.
+
+## Back up and restore
+
+Close ImageGrid and copy each source folder to a separate drive. Include hidden files. Back up any linked originals outside those folders separately. On macOS or Linux, choose a new destination outside the source tree.
+
+```sh
+photos="/Volumes/Photos/June"
+backup="/Volumes/Backup/June-01"
+test ! -e "$backup" && cp -Rp "$photos" "$backup" &&
+    diff -qr "$photos" "$backup" && echo "Backup verified"
+```
+
+Look for `Backup verified` before relying on the copy. To restore, keep the backup intact and use a new working directory.
+
+```sh
+copy="/Volumes/Photos/June-restored"
+test ! -e "$copy" && cp -Rp "$backup" "$copy" && echo "Working copy ready"
+```
+
+Open the copy. Check the image count, ribbons, tags, marks and a few full-resolution originals. A cached preview can still appear when its original is offline.
+
+## Recover an earlier edit
+
+* **The index opens.** On a working copy, choose **File → Edit history…** and select the last good save. Check the result. **File → Save (full)** records the restored state as a new revision.
+* **The index fails to open.** Keep the error message and preserve the entire directory, including any `.saving-…` folder. Restore a verified backup first. Avoid deleting individual JSON files or rebuilding the damaged index in place.
+* **Only a damaged copy is available.** In a fresh Viewer session, advanced users can open an earlier save from the developer console. Use the absolute path of a working copy and the exact numeric prefix of an earlier JSON filename.
+
+```js
+await window.ig.loadIndex('/Volumes/Photos/June-recovery', '20260606112233040')
+```
+
+If it opens, inspect the result and use **File → Export index…** to a new folder. Reopen that export to verify it. Export captures the current view and can use resized photos or previews. Keep the original archive for its full history.
+
+## Check a copy from the command line
+
+Run these commands from a built `Viewer/` directory with Node.js 24 and all source drives connected.
+
+```sh
+node ig.js ls="$copy"
+node ig.js info="$copy"
+node ig.js repair="$copy" --ro
+```
+
+`--ro` reports proposed repairs without saving them. Review missing paths carefully. Running `repair` without `--ro` can remove references and save the changes. It cannot reconstruct missing files. Use `init` only for an unindexed folder. To add new photos to an existing index or export resized images to a fresh destination, run the appropriate command.
+
+```sh
+node ig.js --no-progress update="$copy"
+node ig.js --no-progress export from="$copy" to="/Volumes/Photos/June-proof" --image-size=1200
+```
+
+**Merged views** combine multiple source indexes. Open each source separately to access its named collections or save changes there. Direct saves from a merged view are blocked. To keep the combined arrangement, use **File → Export index…** to a fresh folder outside all sources. CLI `export` produces images only.
