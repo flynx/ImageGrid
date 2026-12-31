@@ -2924,12 +2924,7 @@ var FileSystemCollectionActions = actions.Actions({
 	// 	}
 	collections: null,
 
-	// XXX this does not work for merged indexes as each index has 
-	// 		different gids and paths for same collection title...
-	// 		...need to merge these correctly...
-	// 			- merge collections by title
-	// 			- multiple gids
-	// 			- multiple paths
+	// A title is only unique within one source index.
 	collectionPathLoader: ['- Collections/',
 		{collectionFormat: 'path'},
 		function(title, state, logger){ 
@@ -2938,6 +2933,10 @@ var FileSystemCollectionActions = actions.Actions({
 			// if data is present, do not reload...
 			if(state.data){
 				return }
+
+			if((this.location.loaded || []).length > 1){
+				return Promise.reject(new Error(
+					'Open a single source index to load collection "'+ title +'"')) }
 
 			// XXX get a logger...
 			logger = logger || this.logger

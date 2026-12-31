@@ -412,6 +412,20 @@ var FileSystemLoaderActions = actions.Actions({
 
 					if(!index){
 						throw new Error('No usable index in '+ path) }
+					// Collection paths and image IDs are local to each source.
+					// Showing the first card's collection under a shared title
+					// would silently misrepresent the other cards.
+					if(loaded.length > 1 && loaded.some(function(root){
+						return Object.values(res[root].collections || {}).some(Boolean) })){
+						delete index.collections
+						delete index.collection_order
+						var warning = 'Source collections are unavailable in a merged view. '
+							+'Open each source index separately to view its collections.'
+						logger && logger.emit('warning', warning)
+						if(typeof(window) != 'undefined' && window.alert){
+							window.alert(warning)
+						} else {
+							console.warn(warning) } }
 					logger && logger.emit('load index', index)
 
 
@@ -1714,10 +1728,15 @@ async function exportTo(context, path, clean, logger, write){
 	var target = pathlib.resolve(source || '.', path)
 	var roots = context.location.loaded || [source]
 	for(var root of roots){
-		if(root && (pathlib.resolve(root, context.config['index-dir'] || '.ImageGrid') == target
+		if(root && (isInside(pathlib.resolve(root, context.config['index-dir'] || '.ImageGrid'), target)
 				|| isInside(target, pathlib.resolve(root)))){
 			throw new Error('Export would replace an image source: '+ target) } }
 	var exists = await fse.pathExists(target)
+	if(exists && clean){
+		for(var gid of Object.keys(context.images || {})){
+			var img = context.images[gid]
+			if(img && img.path && isInside(target, pathlib.resolve(img.base_path || source, img.path))){
+				throw new Error('Export would replace an image source: '+ target) } } }
 	if(exists && !(await fse.lstat(target)).isDirectory()){
 		throw new Error('Not an export directory: '+ target) }
 	if(exists && !clean){
@@ -2095,7 +2114,7 @@ var FileSystemWriterActions = actions.Actions({
 			path = util.normalizePath(path)
 
 			// merged index... (XXX)
-			if(path instanceof Array){
+			if(path instanceof Array || (this.location.loaded || []).length > 1){
 				return Promise.reject(new Error(
 					'Cannot save to several source indexes. Use Export index to create a separate copy.')) }
 

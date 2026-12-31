@@ -120,6 +120,15 @@ test('a resize rejection aborts the export before publishing the index', async t
 	await assert.rejects(fs.access(target), {code:'ENOENT'})
 })
 
+test('a clean export cannot move source photographs from a nested directory', async t => {
+	const {ig, dir, gid} = await fixture(t)
+	await fs.mkdir(dir + '/events')
+	await fs.rename(dir + '/one.jpg', dir + '/events/one.jpg')
+	ig.images[gid].path = 'events/one.jpg'
+	await assert.rejects(ig.exportIndex({path:dir + '/events', 'clean-target':true}), /source/)
+	await fs.access(dir + '/events/one.jpg')
+})
+
 test('read-only index checks report changes without saving', async () => {
 	const check = load('features/filesystem').FileSystemLoader.actions.checkIndex.func
 	const context = {
