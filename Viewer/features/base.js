@@ -832,12 +832,15 @@ core.ImageGridFeatures.Feature({
 
 // A vertical move can delete a ribbon when its last image leaves.
 // Keep the affected image IDs and the ribbon layout, not a copy of the index.
+// A crop has its own ribbon positions. Its journal must never replay
+// those positions on the parent view, even if the image IDs match.
+var shiftViews = new WeakMap()
 var undoVerticalShift = {
 	nestedUndo: 'drop',
 	undoable: function(entry){
 		// The journal calls this again when undoing the action.
 		if(entry.sources){
-			return true }
+			return shiftViews.get(entry)?.deref() === this.data }
 		var data = this.data
 		var sources = new Map()
 		for(var gid of data.normalizeGIDs(entry.args[0] ?? entry.current)){
@@ -847,6 +850,7 @@ var undoVerticalShift = {
 			if(!sources.has(ribbon)){
 				sources.set(ribbon, []) }
 			sources.get(ribbon).push(gid) }
+		shiftViews.set(entry, new WeakRef(data))
 		entry.sources = [...sources]
 		entry.ribbons = data.ribbon_order.slice()
 		entry.base = data.base
@@ -880,7 +884,7 @@ var shiftHorizontally = function(offset){
 		mode: offset < 0 ? 'prevImage' : 'nextImage',
 		undoable: function(entry){
 			if(entry.positions){
-				return true }
+				return undoVerticalShift.undoable.call(this, entry) }
 			if(!canMove(this.data, entry.args[0])
 					|| !undoVerticalShift.undoable.call(this, entry)){
 				return false }
@@ -1587,6 +1591,7 @@ module.CropActions = actions.Actions({
 			if(this.crop_stack == null){
 				return }
 
+			var views = this.crop_stack.concat([this.data])
 			// uncrop all...
 			if(level == 'all'){
 				this.data = this.crop_stack[0]
@@ -1594,6 +1599,14 @@ module.CropActions = actions.Actions({
 			// get the element at level and drop the tail...
 			} else {
 				this.data = this.crop_stack.splice(-level, this.crop_stack.length)[0] }
+
+			// Drop moves from discarded views on both stacks. Otherwise
+			// Redo can replay a crop's move against the parent sequence.
+			var discarded = new Set(views.slice(this.crop_stack.length + 1))
+			for(var key of ['journal', 'rjournal']){
+				if(this[key]?.length){
+					this[key] = this[key].filter(entry =>
+						!discarded.has(shiftViews.get(entry)?.deref())) } }
 
 			// by default set the current from the crop...
 			!restore_current

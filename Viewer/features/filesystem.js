@@ -2208,6 +2208,15 @@ var FileSystemWriterActions = actions.Actions({
 					if(this.location !== location){
 						throw new Error('Archive changed while restoring collections') } } }
 			var index = this.prepareIndexForWrite(null, location.historic ? true : undefined)
+			// Each section has its own history. Explicitly reset sections
+			// absent at the selected date, including local collection orders.
+			if(location.historic){
+				index.index.collections ??= {}
+				for(var key of Object.keys(index.index)){
+					if(key == 'data' || /^collections\/[^/]+\/data$/.test(key)){
+						var prefix = key.slice(0, -4)
+						index.index[prefix +'sort_order'] ??= {}
+						index.index[prefix +'sort_cache'] ??= {} } } }
 			var revision = this.__index_revision
 			var token = this.__save_token = {}
 

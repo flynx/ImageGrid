@@ -68,6 +68,8 @@ module.MAIN_COLLECTION_GID = '0'
 
 var COLLECTION_TRANSFER_CHANGES =
 module.COLLECTION_TRANSFER_CHANGES = [
+	'sort_order',
+	'sort_cache',
 	'metadata',
 	'data',
 ]
@@ -1451,7 +1453,7 @@ module.Collection = core.ImageGridFeatures.Feature({
 
 				var changed = change_tags 
 					.filter(function(tag){
-						return changes[tag] === true })
+						return changes[tag] === true || Array.isArray(changes[tag]) })
 
 				if(changed.length > 0 && this.changes[id] !== true){
 					this.changes[id] = (this.changes[id] || [])
