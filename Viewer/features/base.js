@@ -564,7 +564,7 @@ actions.Actions({
 
 		Shorthand for:
 			.focusImage(0)
-			.focusImage(0, 'global')
+			.focusImage(0, 'loaded')
 		`,
 		{mode: function(target){ 
 			return this.data.getImageOrder('ribbon', target) == 0 && 'disabled' }},
@@ -572,13 +572,13 @@ actions.Actions({
 			this.focusImage(0, 
 				all == null ? 
 					'ribbon' 
-					: 'global') }],
+					: 'loaded') }],
 	lastImage: ['Navigate/Last image in current ribbon',
 		core.doc`Focus last image...
 
 		Shorthand for:
 			.focusImage(-1)
-			.focusImage(-1, 'global')
+			.focusImage(-1, 'loaded')
 
 		NOTE: this is symmetrical to .firstImage(..) see docs for that.
 		`,
@@ -589,9 +589,7 @@ actions.Actions({
 			this.focusImage(-1, 
 				all == null ? 
 					'ribbon' 
-					: 'global') }],
-	// XXX these break if image at first/last position are not loaded (crop, group, ...)
-	// XXX do we actually need these???
+					: 'loaded') }],
 	firstGlobalImage: ['Navigate/First image globally',
 		core.doc`Get first image globally...
 
@@ -599,7 +597,7 @@ actions.Actions({
 			.firstImage('global')
 		`,
 		{mode: function(){ 
-			return this.data.getImageOrder() == 0 && 'disabled' }},
+			return this.current == this.data.getImage(0, 'loaded') && 'disabled' }},
 		function(){ this.firstImage(true) }],
 	lastGlobalImage: ['Navigate/Last image globally',
 		core.doc`Get last image globally...
@@ -610,7 +608,7 @@ actions.Actions({
 		NOTE: this symmetrical to .firstGlobalImage(..) see docs for that.
 		`,
 		{mode: function(){ 
-			return this.data.getImageOrder() == this.data.getImageOrder(-1) && 'disabled' }},
+			return this.current == this.data.getImage(-1, 'loaded') && 'disabled' }},
 		function(){ this.lastImage(true) }],
 
 	// XXX skip unloaded images... (groups?)
@@ -999,7 +997,7 @@ actions.Actions({
 				this.data.shiftImage(cur, -1, 'vertical')
 				this.focusImage(next) 
 			} else {
-				this.data.shiftImage(target, 0, 'vertical') } }],
+				this.data.shiftImage(target, -1, 'vertical') } }],
 		/*
 		shiftImageToBase: ['Edit|Image/Shift image to base robbon',
 			function(){}],
