@@ -20,7 +20,9 @@ Use **Load index** and return to the full archive before synchronizing the direc
 
 **Load images** starts a fresh edit. It ignores the existing index’s previews so an old thumbnail cannot identify an unrelated photo. This may take longer on a large folder.
 
-**Load images to new ribbon above / below** also starts with fresh photo IDs. When combining folders this way, use **Export index** to save the combined view in a new folder. The original source indexes stay separate.
+**Load images to new ribbon above / below** also starts with fresh photo IDs. If you add a ribbon inside a collection, its photos appear in both that collection and **ALL**. Photos outside the collection keep their positions in **ALL**. Undoing an earlier horizontal move leaves the imported ribbon in place.
+
+After combining folders, return to **ALL** and leave any crops to include the full selection. Use **Export index** in a new folder. Exporting a collection alone includes only the visible selection. **Clean target** cannot replace the original folders or their index directories.
 
 **Client review** checks the available originals before opening the client window. If the selection changes during the check, open it again.
 

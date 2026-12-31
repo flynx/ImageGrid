@@ -97,7 +97,9 @@ blocked until the last transfer succeeds or the interactive session ends.
 Keep the session marker and each hidden `.ig-verified-*` receipt with
 the copied cards. Before copying the last card, the script reads the earlier
 copies again and compares them with their SHA-256 receipts. Interactive
-imports also check earlier cards before each new copy. After final confirmation,
+imports remember the expected receipts between prompts. If a shoot goes
+offline or its receipts change, the script stops before adding the next card.
+Reconnect the original drive and check the shoot before continuing. After final confirmation,
 every card including the last is verified again before indexing. If a copy or receipt
 is missing or changed, restore it from a verified backup before retrying.
 Keep the cards unchanged until the entire shoot is verified. For a second

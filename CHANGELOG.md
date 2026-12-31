@@ -10,6 +10,10 @@ This is a selection of changes from Git history. Dates follow the author date of
 
 These fixes follow the `v4.0.16a` review build. Use the commit in the ZIP’s `INFO` file to identify a build. The earlier tagged ZIPs lack the fixes below.
 
+- Keep the expected card receipts across interactive prompts. Stop if an open shoot disappears or another shoot replaces it. [`0909c916`](https://github.com/wotori/ImageGrid/commit/0909c9161813e34793dbc5351be0e2bebdfd35cb)
+- Add imported frames to the active collection and ALL without replacing hidden edits. Protect every source index from Clean target. [`8e18a31c`](https://github.com/wotori/ImageGrid/commit/8e18a31cb05ae2855542f0e42f94210424cc8037)
+- Keep newly imported ribbons in place when undoing and replaying earlier horizontal moves. [`a437771c`](https://github.com/wotori/ImageGrid/commit/a437771cefced152df2376fd385438e7f71a66f1)
+- Report a blocked Client review to scripts as well as the photographer. [`3203602a`](https://github.com/wotori/ImageGrid/commit/3203602a7cbb74f1ca0340946754166844d3253f)
 - Let background EXIF reads finish after Save without asking to discard an unchanged edit. Cache each photo once per concurrent read and keep full sidecar metadata. [`8886210b`](https://github.com/wotori/ImageGrid/commit/8886210baf3c288e3eb406650e32efd570517eb1)
 - Pause playback when the native window is already inactive and resume on activation. Respect the pause-on-blur setting. [`6553a8c1`](https://github.com/wotori/ImageGrid/commit/6553a8c10f3d2c8b96927032c696aa9aabfe4f8a)
 - Check the originals before starting Client review and preserve the original file attributes when refreshing older metadata. [`a356341d`](https://github.com/wotori/ImageGrid/commit/a356341d48649546aaff38cb6a4b0bfcc8f7d0e7)
