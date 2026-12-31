@@ -44,6 +44,8 @@ Press <kbd>O</kbd>, pick a folder and choose **Load images**. Start with a handf
 | Save the index | <kbd>Ctrl</kbd> + <kbd>S</kbd> |
 | Show keyboard bindings or the Help menu | <kbd>?</kbd> / <kbd>F1</kbd> |
 
+On macOS you can also use **⌘S** to save, **⌘Z** to undo, **⇧⌘Z** to redo and **⌘C** to copy the current picture and its path.
+
 A **crop** in ImageGrid temporarily narrows the set of photographs on view. You can crop again inside it and step back one level at a time. Save a selection as a **collection** to try a different sequence for a book, a portfolio or a client.
 
 ### Where the edit lives

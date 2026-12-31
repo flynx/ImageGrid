@@ -137,3 +137,16 @@ test('a stopped slideshow never resumes from a late focus event', () => {
 	win.dispatchEvent(new Event('focus'))
 	assert.equal(ctx.timer, 'off')
 })
+
+test('macOS Command shortcuts follow the Viewer actions and survive reset', () => {
+	const context = viewer()
+	context.resetKeyBindings()
+	const keys = context.keybindings.Viewer
+	for(const key of ['S', 'Z', 'shift_Z', 'C']){
+		assert.ok(keys['ctrl_' + key])
+		assert.equal(keys['meta_' + key], process.platform === 'darwin' ? keys['ctrl_' + key] : undefined)
+	}
+	assert.equal(context.keybindings['Single Image'].meta_C,
+		process.platform === 'darwin' ? 'NEXT' : undefined)
+	assert.equal(keys.S, 'slideshowDialog')
+})

@@ -81,7 +81,7 @@ node scripts/smoke-desktop.cjs "/path/to/extracted/directory"
 
 In Git Bash on Windows, set `NODE_PATH` with `export NODE_PATH="$(cygpath -w "$driver/node_modules")"` before running Node. On a headless Linux runner, run the final command under `xvfb-run -a`. The CI launch uses a temporary profile and disables Chromium sandboxing for this test process on Linux. Only run this check on a trusted build in an isolated environment.
 
-The script checks that Electron is running the packaged app, uses its bundled sharp module to generate three JPEGs, uses **Shift + ↑**, **U** and **Shift + U** to move a frame, undo and redo, tags the frame, saves and reloads the index, then verifies three 160 × 120 exports. It also checks that cancelling a close preserves edits and that slideshow pause follows window focus.
+The script checks that Electron is running the packaged app, uses its bundled sharp module to generate three JPEGs, uses **Shift + ↑**, **U** and **Shift + U** to move a frame, undo and redo, tags the frame, saves and reloads the index, then verifies three 160 × 120 exports. It repeats undo and redo with the platform shortcuts, cancels a close, then saves via **⌘S** on macOS or **Ctrl + S** on Linux and Windows. It also checks that slideshow pause follows window focus.
 
 The test drops two disk-backed files with the same name alongside a text file. It checks the paths sent to the file manager and compares the exported JPEGs byte for byte after moving the source folder offline. The drop and focus events are synthetic. The test intercepts the shell call to avoid opening a file manager.
 

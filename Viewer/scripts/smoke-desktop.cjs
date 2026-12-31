@@ -71,7 +71,10 @@ async function test(){
 			return {dir, out, selected}
 		}, home)
 		await app.browserWindow(page).then(win => win.evaluate(w => w.focus()))
-		for(const [key, count] of [['Shift+ArrowUp', 2], ['u', 1], ['Shift+U', 2]]){
+		const shortcuts = [['Shift+ArrowUp', 2], ['u', 1], ['Shift+U', 2]]
+		const modifier = process.platform === 'darwin' ? 'Meta' : 'Control'
+		shortcuts.push([modifier + '+z', 1], [modifier + '+Shift+Z', 2])
+		for(const [key, count] of shortcuts){
 			await page.keyboard.press(key)
 			await page.waitForFunction(([count, gid]) =>
 				ig.data.ribbon_order.length === count
@@ -85,13 +88,16 @@ async function test(){
 		for(let i = 0; i < 50 && !await app.evaluate(() => globalThis.discardPrompts); i++){
 			await delay(50) }
 		assert.equal(await app.evaluate(() => globalThis.discardPrompts), 1)
+		assert.ok(await page.evaluate(() => ig.isReady() && !!ig.changes),
+			'Cancel lost the unsaved session')
+		await page.keyboard.press(modifier + '+s')
+		await page.waitForFunction(() => ig.changes === false && ig.location.from && !ig.modal,
+			null, {timeout: 10000})
+		console.log('Saved via', modifier + '+s')
 		const reopened = await page.evaluate(async ({dir, out, selected}) => {
 			const fs = requirejs('fs')
 			const sharp = requirejs('sharp')
 			const path = requirejs('path')
-			if(!ig.isReady() || !ig.changes){
-				throw new Error('Cancel lost the unsaved session') }
-			await ig.saveIndex(dir)
 			ig.data.untag('pick', selected)
 			await ig.loadIndex(dir)
 			await ig.exportImages({path: out, 'export-mode': 'resize', 'preview-size': 160})

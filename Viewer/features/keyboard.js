@@ -478,6 +478,14 @@ module.GLOBAL_KEYBOARD = {
 	},
 }
 
+// Without an explicit Command binding, dispatch falls back to the plain
+// letter (for example S opens the slideshow and C crops the selection).
+if(typeof process != 'undefined' && process.platform == 'darwin'){
+	const viewerKeys = GLOBAL_KEYBOARD.Viewer
+	for(const key of ['S', 'Z', 'shift_Z', 'C']){
+		viewerKeys['meta_'+ key] = viewerKeys['ctrl_'+ key] }
+	GLOBAL_KEYBOARD['Single Image'].meta_C = 'NEXT' }
+
 
 
 /*********************************************************************/
