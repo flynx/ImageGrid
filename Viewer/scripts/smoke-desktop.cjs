@@ -12,7 +12,11 @@ function isolatedViewer(win){
 	const evaluate = (fn,arg) => win.evaluate((w,code) =>
 		w.webContents.executeJavaScriptInIsolatedWorld(999,[{code}]),
 		'('+fn.toString()+')('+JSON.stringify(arg)+')')
-	return {evaluate, async waitForFunction(fn,arg,{timeout=15000}={}){
+	return {evaluate, async focus(){
+		await win.evaluate(w => w.focus())
+		if(process.platform === 'darwin'){
+			await this.waitForFunction(() => document.appWindowFocused === true,null,{timeout:3500}) }
+	}, async waitForFunction(fn,arg,{timeout=15000}={}){
 		const until = Date.now()+timeout
 		while(!await evaluate(fn,arg)){
 			if(Date.now() > until){ throw Error('Timed out waiting for '+fn) }
@@ -128,7 +132,7 @@ async function test(){
 			ig.clearJournal()
 			return {dir, out, selected}
 		}, home)
-		await app.browserWindow(page).then(win => win.evaluate(w => w.focus()))
+		await viewer.focus()
 		const shortcuts = [['Shift+ArrowUp', 2], ['u', 1], ['Shift+U', 2]]
 		const modifier = process.platform === 'darwin' ? 'Meta' : 'Control'
 		shortcuts.push([modifier + '+z', 1], [modifier + '+Shift+Z', 2])
@@ -176,7 +180,7 @@ async function test(){
 		// Exercise the real system clipboard on disposable hosted runners only.
 		// A local smoke run must leave the photographer's clipboard untouched.
 		if(process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted'){
-			await app.browserWindow(page).then(win => win.evaluate(w => w.focus()))
+			await viewer.focus()
 			const expected = await viewer.evaluate(async () => {
 				const path = requirejs('path')
 				ig.images[ig.current].orientation = 90
@@ -193,9 +197,12 @@ async function test(){
 				return [await clipboard.readText(), image.getSize()] })
 			assert.deepEqual(copied, [expected, {width:240, height:320}])
 			console.log('Copied the rotated photo and its path') }
+		// A DOM focus event cannot activate a background native window.
+		await viewer.focus()
 		// Exercise the window handlers synchronously. A manual pause must
 		// survive a focus change, even after an automatic pause and resume.
 		const playback = await viewer.evaluate(() => {
+			const active = document.appWindowFocused !== false
 			ig.toggleSlideshow('on')
 			function dispatch(name){
 				window.dispatchEvent(new Event(name))
@@ -203,10 +210,12 @@ async function test(){
 			try {
 				const states = [dispatch('blur'), dispatch('focus')]
 				ig.toggleSlideshowTimer('paused')
-				return [...states, dispatch('blur'), dispatch('focus')]
+				return {active, states:[...states, dispatch('blur'), dispatch('focus')]}
 			} finally {
 				ig.toggleSlideshow('off') } })
-		assert.deepEqual(playback, ['paused', 'running', 'paused', 'paused'])
+		// Headless runners without a window manager may never activate.
+		assert.deepEqual(playback.states, ['paused', playback.active ? 'running' : 'paused',
+			'paused', 'paused'])
 		await checkClientReview(app, viewer, result.dir)
 		await checkDroppedFiles(page, viewer, home, result.dir)
 		await checkFreshEdits(viewer, home)
@@ -443,6 +452,7 @@ async function checkClientReview(app, viewer, dir){
 	await child.keyboard.down('Escape').catch(err => { if(!child.isClosed()){ throw err } })
 	await closed
 	if(nativeFocus){
+		await viewer.focus()
 		await viewer.waitForFunction(() => document.appWindowFocused === true
 			&& ig.toggleSlideshowTimer('?') === 'running',null,{timeout:3500})
 		await viewer.evaluate(() => { ig.toggleSlideshow('off') })
