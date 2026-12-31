@@ -506,7 +506,8 @@ var CLIActions = actions.Actions({
 					if(mode == 'create' && !index.data.order.length){
 						throw new Error('No images found in '+ path) }
 					if(mode == 'update' && added && !added.length){
-						return }
+						// A case-only rename changes a path without adding a frame.
+						return index.changes?.images && index.saveIndex() }
 					index.markChanged('all')
 					if(index.makePreviews){
 						// The queue resolves with individual resize promises.
@@ -691,6 +692,10 @@ var CLIActions = actions.Actions({
 					pathlib.resolve(process.cwd(), path)
 					: process.cwd())
 
+			// A background metadata update during export changes the revision
+			// under the writer. Read orientation for the selection first.
+			this.config['cache-metadata-on-load'] = false
+			this.config['preview-generate-threshold'] = 0
 			var collection = options.collection
 
 			return this.loadIndex(path)
@@ -704,6 +709,8 @@ var CLIActions = actions.Actions({
 							await that.loadCollection(title, true)
 							if(that.collection !== title){
 								throw new Error('Cannot load collection: '+ collection) } }
+						if(that.cacheMetadata && options['export-mode'] != 'copy best match'){
+							await Promise.all(await that.cacheMetadata('loaded')) }
 						return that.exportImages(options) },
 					function(err){
 						// XXX how do we handle rejection???

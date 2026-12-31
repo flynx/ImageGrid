@@ -1048,7 +1048,8 @@ module.Sharp = core.ImageGridFeatures.Feature({
 				// Post-handlers run even when a load failed. Preserve the
 				// original read error and do not touch the previous session.
 				res.then(function(){
-					return that.images && that.cacheMetadata('all')
+					return that.config['cache-metadata-on-load'] !== false
+						&& that.images && that.cacheMetadata('all')
 				}, function(){}).catch(function(err){ console.error(err) }) }],
 
 		// set orientation if not defined...

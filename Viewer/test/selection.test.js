@@ -569,3 +569,80 @@ test('fresh Load images and a rescan do not adopt a prior index’s preview by f
     const rgb=await sharp(path.join(out,file)).raw().toBuffer()
     assert.ok(rgb[2]>240 && rgb[0]<10, 'Exported RGB '+[...rgb.subarray(0,3)])
 })
+
+for(const previews of [false, true]){
+    test('client exports reject a changed original with previews = '+previews, async t=>{
+        const {src, out, cli} = await fixture(t)
+        const original = src+'/pick.jpg'
+        await jpeg(original, 'red')
+        await jpeg(src+'/other.jpg', 'green')
+        const ig = grid()
+        if(previews){
+            cli('init='+src)
+            await ig.loadIndex(src)
+        } else {
+            await ig.loadImages(src)
+        }
+        const id = ig.data.order.find(id => ig.images[id].name === 'pick')
+        ig.tag('selected', id)
+        ig.crop([id])
+        ig.saveCollection('Client', 'current')
+        ig.uncrop()
+        await ig.saveIndex()
+        await fs.rename(original, original+'.saved')
+        await sharp({create:{width:1700,height:101,channels:3,background:'blue'}}).jpeg().toFile(original)
+        await ig.loadIndex(src)
+        const changed = /Original changed since indexing/
+        await assert.rejects(ig.syncIndexWithDir(), changed)
+        await ig.loadCollection('Client', true)
+        assert.deepEqual(ig.data.getImages(), [id])
+        await assert.rejects(ig.exportIndex({path:out}), changed)
+        for(const mode of [['--image-size=120'], ['--mode=copy best match','--image-size=5000']]){
+            assert.throws(()=>cli('export','from='+src,'collection=Client','to='+out,...mode), changed)
+        }
+        await assert.rejects(fs.access(out), {code:'ENOENT'})
+        assert.ok(ig.data.getTags(id).includes('selected'))
+    })
+}
+
+test('copy best match still exports an available preview when the original is offline', async t=>{
+    const {src, out, cli} = await fixture(t)
+    await jpeg(src+'/pick.jpg', 'red')
+    cli('init='+src)
+    await fs.rename(src+'/pick.jpg', src+'/offline')
+    cli('export','from='+src,'to='+out,'--mode=copy best match','--image-size=1080')
+    assert.equal((await sharp(out+'/pick.jpg').metadata()).width,1080)
+})
+
+test('case-only rename retains the selected ID on insensitive volumes and distinct files elsewhere',async t=>{
+    const {src, cli} = await fixture(t)
+    const lower = src+'/frame.jpg', upper = src+'/frame.JPG'
+    await jpeg(lower,'red')
+    const insensitive = await fs.stat(upper).catch(()=>null)
+    cli('init='+src)
+    const ig = grid()
+    await ig.loadIndex(src)
+    const id = ig.current
+    ig.tag('selected', id)
+    await ig.saveIndex()
+    if(insensitive){
+        await fs.rename(lower, upper)
+    } else {
+        await jpeg(upper,'blue')
+    }
+    cli('update='+src)
+    await ig.loadIndex(src)
+    assert.equal(ig.data.order.length, insensitive ? 1 : 2)
+    assert.ok(ig.data.getTags(id).includes('selected'))
+    assert.equal(ig.images[id].path, insensitive ? './frame.JPG' : './frame.jpg')
+    if(insensitive){
+        await fs.rename(upper, upper+'.saved')
+        await jpeg(lower,'blue')
+        const time = new Date(Date.now()+60000)
+        await fs.utimes(lower,time,time)
+        assert.throws(()=>cli('update='+src),/Original changed since indexing/)
+    } else {
+        const second = ig.data.order.find(key=>key!==id)
+        assert.deepEqual(ig.data.getTags(second),[])
+    }
+})

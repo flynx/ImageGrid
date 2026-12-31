@@ -210,7 +210,7 @@ module.IndexFormat = core.ImageGridFeatures.Feature({
 var FileSystemInfoActions = actions.Actions({
 	verifyCachedPreview: ['- File/',
 		function(img){
-			return verifyPreviewSource(img, img.base_path || this.location.path || '.') }],
+			return verifyOriginal(img, img.base_path || this.location.path || '.') }],
 })
 
 
@@ -322,19 +322,46 @@ function freshImages(existing){
 			return gid } } }
 
 
-// A file replaced between scans still has the same path. Its old preview
-// can disclose a different photo. Do not silently reassign the saved edit.
-function checkPreviewSource(img, stat){
-	if(!stat || !img.preview || !Object.keys(img.preview).length){ return }
+// A case-only rename can leave both spellings accessible on one volume.
+// Compare actual file identities for possible aliases only. Never collapse
+// separate directory entries on a case-sensitive filesystem.
+async function scanAliases(loaded, scanned, root){
+	var fold = name => name.normalize('NFC').toLowerCase()
+	var names = new Set(scanned.map((gid, img) => pathlib.normalize(img.path)))
+	var unmatched = new Map()
+	for(var [name, img] of loaded){
+		if(!names.has(name)){
+			var key = fold(name)
+			if(!unmatched.has(key)){ unmatched.set(key, []) }
+			unmatched.get(key).push(img) } }
+	var aliases = new Map()
+	for(var name of names){
+		if(loaded.has(name)){ continue }
+		var candidates = unmatched.get(fold(name))
+		if(!candidates){ continue }
+		var file = await fse.stat(pathlib.resolve(root, name), {bigint: true})
+		for(var img of candidates){
+			var path = pathlib.resolve(img.base_path || root, img.path)
+			var old = await fse.stat(path, {bigint: true}).catch(function(err){
+				if(err.code != 'ENOENT'){ throw err } })
+			if(old && old.ino && old.dev == file.dev && old.ino == file.ino){
+				aliases.set(name, img)
+				break } } }
+	return aliases }
+
+
+// A saved selection identifies the indexed photo, not whatever happens
+// to occupy its old path. This holds even when no preview was generated.
+function checkOriginal(img, stat){
 	var saved = new Date(img.mtime).getTime()
 	if((Number.isFinite(img.size) && img.size !== stat.size) ||
 			(img.mtime && Number.isFinite(saved) && stat.mtime && saved !== stat.mtime.getTime())){
 		throw new Error('Original changed since indexing: '+img.path
-			+'. Verify the original or import the replacement under a new name before using cached previews.') } }
+			+'. Verify the original or import the replacement under a new name.') } }
 
-async function verifyPreviewSource(img, base){
-	if(!img.path || !img.preview || !Object.keys(img.preview).length){ return }
-	try { checkPreviewSource(img, await fse.stat(pathlib.resolve(base, img.path))) }
+async function verifyOriginal(img, base){
+	if(!img.path || (!img.mtime && !Number.isFinite(img.size))){ return }
+	try { checkOriginal(img, await fse.stat(pathlib.resolve(base, img.path))) }
 	catch(err){
 		// The Viewer also supports offline originals with local previews.
 		if(err.code !== 'ENOENT'){ throw err } } }
@@ -813,12 +840,15 @@ var FileSystemLoaderActions = actions.Actions({
 
 			return this.getImagesInPath(
 					path, 
-					that.config['image-file-read-stat'],
+					true, // compare existing originals even if fresh imports omit stats
 					true, // provisional scan IDs may belong to a deleted photo
 					logger)
 				// load the data...
-				.then(function(imgs){
+				.then(async function(imgs){
 					checkScan()
+					var aliases = await scanAliases(loaded, imgs, path)
+					checkScan()
+					var renamed = []
 					var added = []
 					var skipped = []
 					var fresh = freshImages(that.images)
@@ -837,13 +867,21 @@ var FileSystemLoaderActions = actions.Actions({
 						Date.now() - t > 200
 							&& (t = Date.now())
 							&& progress()
-						var existing = loaded.get(pathlib.normalize(img.path))
+						var name = pathlib.normalize(img.path)
+						var existing = loaded.get(name) || aliases.get(name)
 						if(existing){
-							if(img.mtime){ checkPreviewSource(existing, img) }
+							checkOriginal(existing, img)
+							if(aliases.has(name)){ renamed.push([existing, img]) }
 							skipped.push(gid)
 						} else {
 							added.push(fresh.add(img)) } })
 					imgs = fresh.images
+					// Publish spelling changes only after every original passed.
+					checkScan()
+					if(renamed.length){
+						for(var [old, current] of renamed){
+							for(var key of ['path', 'name', 'ext']){ old[key] = current[key] } }
+						that.markChanged('images', renamed.map(([img]) => img.id)) }
 
 					// finalize progress...
 					if(logger){
@@ -2408,7 +2446,7 @@ var FileSystemWriterActions = actions.Actions({
 					delete img.base_path
 					if(img.type == 'virtual'){
 						continue }
-					await verifyPreviewSource(img, base)
+					await verifyOriginal(img, base)
 					checkSession()
 					var original = img.path
 					var previews = img.preview || {}
@@ -2588,8 +2626,11 @@ var FileSystemWriterActions = actions.Actions({
 							continue }
 						checkSession()
 						var img = that.images[gid]
-						if(img.type == 'virtual' && !include_virtual){
-							continue }
+						if(img.type == 'virtual'){
+							if(!include_virtual){ continue }
+						} else {
+							await verifyOriginal(img, img.base_path || base_dir || '.')
+							checkSession() }
 						var name = that.formatImageName(pattern, gid, {
 							len: row.len, total_len: that.data.length,
 							conflicts: conflicts && conflicts.conflicts,
@@ -2611,9 +2652,6 @@ var FileSystemWriterActions = actions.Actions({
 							await fse.access(to)
 						} else {
 							var preview = that.images.getBestPreview(gid, size)
-							if(preview.size != 'Original'){
-								await verifyPreviewSource(img, img.base_path || base_dir || '.')
-								checkSession() }
 							var from = pathlib.resolve(img.base_path || base_dir || '.', preview.url)
 							await copyExport(from, to, logger) } }
 					if(level_dir){
