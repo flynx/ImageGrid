@@ -59,8 +59,8 @@ module.Comments = core.ImageGridFeatures.Feature({
 					res.comments = JSON.parse(JSON.stringify(this.comments)) } }],
 		['load',
 			function(_, data){
-				if(data.comments != null){
-					this.comments = data.comments } }],
+				// A fresh folder must not inherit another archive's notes.
+				this.comments = data.comments || {raw:{}} }],
 
 		// prepare comments for saving to "comments/<keyword>"...
 		//
@@ -126,6 +126,18 @@ var FileSystemCommentsActions = actions.Actions({
 					logger)
 		}],
 	//*/
+	// Read before committing a single editable index to the viewer. Keep
+	// the result independent of the current session until loading succeeds.
+	readIndexComments: ['- File/',
+		async function(path, date, logger){
+			var dir = path +'/'+ this.config['index-dir'] +'/comments'
+			try {
+				var res = await file.loadIndex(dir, false, date, logger)
+				return res[dir] || {}
+			} catch(err){
+				if(err.code == 'ENOENT' && err.syscall == 'scandir'){
+					return {} }
+				throw err } }],
 	loadComments: ['- File/',
 		function(path, date, logger){
 			if(this.location.load != 'loadIndex'){
@@ -142,20 +154,10 @@ var FileSystemCommentsActions = actions.Actions({
 			var comments = this.comments = { raw: {} }
 
 			return Promise.all(loaded.map(function(path){
-				var comments_dir = that.config['index-dir'] +'/comments'
-
-				return file.loadIndex(path +'/'+ comments_dir, false, date, logger)
-					.catch(function(err){
-						// An index with no comments has no comments directory.
-						if(err.code == 'ENOENT' && err.syscall == 'scandir'){
-							return {} }
-						throw err })
-					.then(function(res){
-						var c = res[path +'/'+ comments_dir]
-
-						// no comments present...
-						if(c == null || that.comments !== comments){
-							return res }
+				return that.readIndexComments(path, date, logger)
+					.then(function(c){
+						if(that.comments !== comments){
+							return }
 
 						// if we have no sub-indexes just load the 
 						// comments as-is...
@@ -167,7 +169,7 @@ var FileSystemCommentsActions = actions.Actions({
 						} else {
 							that.comments.raw[path] = c } 
 
-						return res }) })) }],
+						return {[path +'/'+ that.config['index-dir'] +'/comments']: c} }) })) }],
 })
 
 
@@ -193,6 +195,9 @@ module.FileSystemComments = core.ImageGridFeatures.Feature({
 				res.then(
 					function(){
 						var location = that.location
+						// Only read-only merged views defer loading their notes.
+						if((location.loaded || []).length < 2){
+							return }
 						var read = function(){
 							if(that.location === location){
 								Promise.resolve(that.loadComments(null, location.from))

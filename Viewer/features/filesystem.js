@@ -350,7 +350,7 @@ var FileSystemLoaderActions = actions.Actions({
 				from_date = null }
 
 			return file.loadIndex(path, index_dir, from_date, logger)
-				.then(function(res){
+				.then(async function(res){
 					var force_full_save = false
 
 					// file.getIndexes already removes nested directories.
@@ -425,6 +425,10 @@ var FileSystemLoaderActions = actions.Actions({
 							window.alert(warning)
 						} else {
 							console.warn(warning) } }
+					if(loaded.length == 1 && that.readIndexComments){
+						var notes = await that.readIndexComments(loaded[0], from_date, logger)
+						index.comments = JSON.parse(JSON.stringify(notes))
+						index.comments.raw = { [loaded[0]]: notes } }
 					logger && logger.emit('load index', index)
 
 
@@ -1270,11 +1274,8 @@ var FileSystemSaveHistoryActions = actions.Actions({
 	// 	}
 
 
-	// NOTE: if comments are not loaded yet this will break...
 	getSaveComment: ['- File/',
 		function(save){
-			this.comments == null 
-				&& console.error('Comments do not appear to be loaded yet...')
 			return ((this.comments || {}).save 
 					&& this.comments.save[save || 'current']) 
 				|| '' }],
@@ -1300,12 +1301,9 @@ var FileSystemSaveHistoryActions = actions.Actions({
 	// NOTE: "save" is the save format as returned by file.groupByDate(..),
 	// 		or .loadSaveHistoryList(..)
 	// 		...normally it is Date.timeStamp() compatible string.
-	// NOTE: if comments are not loaded yet this will break...
 	setSaveComment: ['- File/Comment a save',
 		function(save, comment){
-			this.comments == null 
-				&& console.error('Comments do not appear to be loaded yet...')
-
+			this.comments = this.comments || {raw:{}}
 			var comments = this.comments.save = this.comments.save || {}
 
 			// no explicit save given -- stage a comment for next save...
