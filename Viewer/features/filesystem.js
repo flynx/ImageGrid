@@ -1505,7 +1505,7 @@ module.FileSystemSaveHistory = core.ImageGridFeatures.Feature({
 
 				var current = comments && comments.current
 				res.then(function(index){
-					if(index.stale){
+					if(index.stale || index.copy){
 						return }
 					if(current && comments.current == current){
 						comments[index.date] = current
@@ -2263,10 +2263,11 @@ var FileSystemWriterActions = actions.Actions({
 	//
 	// NOTE: with no arguments this will save index to .location.path
 	//
-	// XXX BUG: after .loadImages(..) and without arguments this produces
-	// 		a result that is not loaded....
+	// An explicit alternate path writes a new index snapshot only.
+	// Keep the source session and its pending changes intact.
 	saveIndex: ['- File/',
 		async function(path, logger){
+			var local = !path || path == this.location.path
 			var that = this
 			// XXX get a logger...
 			logger = logger || this.logger
@@ -2309,7 +2310,7 @@ var FileSystemWriterActions = actions.Actions({
 
 			// A full restore must include unopened selections at the chosen
 			// date. Otherwise a newer collection can leak into the new tip.
-			if(location.from && (location.historic || this.changes === true)){
+			if(location.from && (!local || location.historic || this.changes === true)){
 				var pending = Object.entries(this.collections || {})
 					.filter(function([, state]){ return state?.path && !state.data })
 				if(pending.length){
@@ -2319,7 +2320,7 @@ var FileSystemWriterActions = actions.Actions({
 						throw new Error('Archive changed while restoring collections') } } }
 			var pendingCache = cachedImages.get(this.images)
 			var cached = pendingCache && new Map(pendingCache)
-			var index = this.prepareIndexForWrite(null, location.historic ? true : undefined)
+			var index = this.prepareIndexForWrite(null, !local || location.historic ? true : undefined)
 			if(cached && !index.index.images){
 				for(var [gid, ref] of cached){
 					if(index.raw.images?.[gid] && ref.deref() === this.images[gid]){
@@ -2334,7 +2335,7 @@ var FileSystemWriterActions = actions.Actions({
 						index.index[prefix +'sort_order'] ??= {}
 						index.index[prefix +'sort_cache'] ??= {} } } }
 			var revision = this.__index_revision
-			var token = this.__save_token = {}
+			var token = local && (this.__save_token = {})
 
 			var full_path = path +'/'+ this.config['index-dir']
 
@@ -2347,7 +2348,7 @@ var FileSystemWriterActions = actions.Actions({
 					index.date,
 					this.config['index-filename-template'],
 					logger, {
-						createOnly: location.load == 'loadImages',
+						createOnly: !local || location.load == 'loadImages',
 						isCurrent: function(){ return that.__save_token === token },
 					})
 				// set hidden file attribute on Windows...
@@ -2359,7 +2360,9 @@ var FileSystemWriterActions = actions.Actions({
 				.then(function(){
 					// An older completion must not mark later edits as saved,
 					// or move a different session back to this save date.
-					if(that.location !== location || that.__save_token !== token){
+					if(!local){
+						index.copy = true
+					} else if(that.location !== location || that.__save_token !== token){
 						index.stale = true
 					} else {
 						// A first save still establishes the index when a later
@@ -2376,8 +2379,13 @@ var FileSystemWriterActions = actions.Actions({
 						location.loaded = location.loaded || [path] }
 					index.path = path
 					index.load = 'loadIndex'
+					// Clear only this snapshot, in the same turn as the
+					// revision check. A saved listener can start a new edit.
+					if(local && !index.stale){
+						that.markChanged('none')
+						that.saved && that.saved() }
 					return index })
-			if(location.load != 'loadImages'){
+			if(!local || location.load != 'loadImages'){
 				return saving }
 			initialSaves.set(location, saving)
 			try {
@@ -2702,21 +2710,6 @@ module.FileSystemWriter = core.ImageGridFeatures.Feature({
 		['markChanged',
 			function(){
 				this.__index_revision = (this.__index_revision || 0) + 1 }],
-		// clear changes...
-		// XXX currently if no args are passed then nothing is 
-		// 		done here, this might change...
-		['saveIndex',
-			function(res, path){
-				// NOTE: if saving to a different path than loaded do not
-				// 		drop the .changes flags...
-				if(!path || path == this.location.path){
-					//this.markChanged('none')
-					var that = this
-					res.then(function(index){
-						if(index.stale){
-							return }
-						that.saved && that.saved()
-						that.markChanged('none') }, function(){}) } }],
 	],
 })
 

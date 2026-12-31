@@ -22,8 +22,8 @@ async function tempDir(t){
 	return dir.replaceAll('\\', '/')
 }
 
-function grid(dir){
-	const ig = ImageGridFeatures.setup(['fs-writer', 'cache', 'changes', 'tags', '-ui'])
+function grid(dir, ...features){
+	const ig = ImageGridFeatures.setup(['fs-writer', 'cache', 'changes', 'tags', ...features, '-ui'])
 	ig.logger = {events: [], push(){return this}, emit(name){this.events.push(name)}}
 	ig.images = Images.fromArray([dir + '/one.jpg'], dir)
 	ig.data = Data.fromArray(ig.images.keys())
@@ -545,4 +545,56 @@ test('EXIF during Save cannot hide a later comment or overwrite richer metadata'
 	assert.equal(saved.comment, 'Keep me')
 	assert.equal(saved.orientation, 180)
 	assert.deepEqual(saved.metadata, {ImageGridMetadata:'full', rating:5})
+})
+
+test('edits made by a saved listener belong to the next snapshot', async t => {
+	const dir = await tempDir(t)
+	const ig = grid(dir, 'lifecycle')
+	const gid = ig.data.current
+	ig.one('saved', () => {
+		ig.images[gid].comment = 'After the write'
+		ig.markChanged('images', [gid])
+	})
+	await ig.saveIndex()
+	assert.equal(ig.images[gid].comment, 'After the write')
+	assert.ok(ig.changes)
+	await ig.saveIndex()
+	assert.equal(ig.changes, false)
+	assert.equal((await file.loadIndex(dir))[dir].images[gid].comment, 'After the write')
+})
+
+test('a recovery snapshot is self-contained and cannot redirect the next Save', async t => {
+	const dir = await tempDir(t)
+	const dest = await tempDir(t)
+	const ig = grid(dir)
+	await ig.saveIndex()
+	const before = ig.location.from
+	const gid = ig.data.current
+	ig.data.tag('recover', gid)
+	ig.markChanged('tags')
+	await ig.saveIndex(dest)
+	assert.equal(ig.location.from, before)
+	assert.ok(ig.changes)
+	const recovered = (await file.loadIndex(dest))[dest]
+	assert.deepEqual(recovered.data.order, [gid])
+	assert.deepEqual(recovered.tags.tags.recover, [gid])
+	await assert.rejects(ig.saveIndex(dest), /already exists/)
+	await ig.saveIndex()
+	assert.deepEqual((await file.loadIndex(dir))[dir].tags.tags.recover, [gid])
+	assert.equal(ig.changes, false)
+})
+
+test('saving a recovery copy before a first local Save keeps the source active', async t => {
+	const dir = await tempDir(t)
+	const dest = await tempDir(t)
+	const ig = grid(dir)
+	await fs.writeFile(dir + '/one.jpg', 'fixture')
+	await ig.loadImages(dir)
+	await ig.saveIndex(dest)
+	const entries = await fs.readdir(dest + '/.ImageGrid')
+	ig.data.tag('local', ig.current)
+	ig.markChanged('tags')
+	await ig.saveIndex()
+	assert.deepEqual(await fs.readdir(dest + '/.ImageGrid'), entries)
+	assert.deepEqual((await file.loadIndex(dir))[dir].tags.tags.local, [ig.current])
 })
