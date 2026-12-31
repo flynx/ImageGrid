@@ -101,3 +101,14 @@ open "$folder/ImageGrid.Viewer.app"
 The Apple Silicon check used Node.js 24.19.0, npm 11.17.0, GNU Make 3.81 and system sed. The same three-photo exercise ran with Electron 37.10.3 and 45.8.3, the latter requiring macOS 13 or later. Each app ran outside the checkout with no external Node binary on its search path.
 
 To repeat the exercise, use paths with spaces and non-ASCII characters. Generate previews, place one image on a second ribbon, add a tag, save and reopen the index. Export to an empty directory with the longest edge set to 160 pixels. Check that three previews and three resized JPEGs exist, the tag and both ribbons survive, and the originals are byte-for-byte unchanged. Close the window and activate the app again to check that it reopens.
+
+## Long navigation run
+
+Set `IG_SOAK_SECONDS=600` when running the desktop test to add a ten-minute
+run on a generated 100,000-entry index. Every record references the same
+JPEG. The test repeatedly jumps to distant positions, steps forward and
+back, checks focus, and logs the image count, DOM size, post-GC JavaScript
+heap and renderer RSS. It checks retained heap and DOM growth against the
+midpoint of the run. This exercises the editor and metadata queue. Decoding
+100,000 different RAW files or measuring physical display frame rate would
+require a different workload.

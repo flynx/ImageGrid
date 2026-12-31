@@ -43,7 +43,7 @@ async function test(){
 	const timeout = setTimeout(() => {
 		console.error('Timed out testing the desktop package')
 		app?.process().kill('SIGKILL')
-		process.exit(1) }, 90000)
+		process.exit(1) }, 90000 + (Number(process.env.IG_SOAK_SECONDS) || 0)*1000)
 	try {
 		app = await _electron.launch({cwd, executablePath, args, env, timeout: 30000})
 		assert.ok(await app.evaluate(({app}) => app.isPackaged))
@@ -185,6 +185,8 @@ async function test(){
 		assert.deepEqual(playback, ['paused', 'running', 'paused', 'paused'])
 		await checkClientReview(app, viewer, result.dir)
 		await checkDroppedFiles(page, viewer, home, result.dir)
+		if(Number(process.env.IG_SOAK_SECONDS)>0){
+			await soak(page, viewer, home, result.dir, Number(process.env.IG_SOAK_SECONDS)) }
 		console.log('Desktop package verified on', process.platform, process.arch)
 	} finally {
 		// Do not strand a failed test behind the intercepted cancel response.
@@ -294,6 +296,61 @@ async function checkClientReview(app, viewer, dir){
 	assert.deepEqual(await viewer.evaluate(() => [ig.current, ig.data.json(), ig.changes]),session)
 	assert.deepEqual(snapshot(),before)
 	console.log('Client picks left the source and editor unchanged')
+}
+
+// Optional long run on a generated archive. One real JPEG backs all records
+// so disk cache and decoder cost do not obscure growth in the ribbon DOM.
+async function soak(page, viewer, home, src, seconds){
+	const cdp = await page.context().newCDPSession(page)
+	const root = path.join(home,'Soak')
+	const index = path.join(root,'.ImageGrid')
+	fs.mkdirSync(index,{recursive:true})
+	fs.copyFileSync(path.join(src,'red.jpg'),path.join(root,'frame.jpg'))
+	const count = 100000
+	const order = Array.from({length:count}, (_,i) => 'frame'+i)
+	const images = Object.fromEntries(order.map(id => [id,{id,path:'frame.jpg',orientation:0}]))
+	const data = {version:'3.1',base:'r',current:order[0],order,ribbon_order:['r'],ribbons:{r:order}}
+	for(const [key,value] of Object.entries({data,images})){
+		fs.writeFileSync(path.join(index,'20260101000000-'+key+'.json'),JSON.stringify(value)) }
+	await viewer.evaluate(async dir => { await ig.loadIndex(dir) },root)
+	const start = Date.now()
+	let steps = 0
+	let last = -Infinity
+	const samples = []
+	while(Date.now()-start < seconds*1000){
+		await viewer.evaluate(offset => {
+			const n = ig.data.order.length
+			const target = ig.data.order[(offset*9973)%n]
+			ig.focusImage(target)
+			if(ig.current !== target){ throw Error('Navigation missed '+target) }
+			ig.nextImage()
+			ig.prevImage()
+			if(ig.current !== target){ throw Error('Navigation failed to return to '+target) }
+		},++steps)
+		await delay(150)
+		if(Date.now()-last >= 15000 || Date.now()-start >= seconds*1000){
+			await cdp.send('HeapProfiler.collectGarbage')
+			const {usedSize} = await cdp.send('Runtime.getHeapUsage')
+			const sample = await viewer.evaluate(() => ({
+				images:document.querySelectorAll('.image').length,
+				nodes:document.querySelectorAll('*').length,
+				rssMiB:Math.round(process.memoryUsage().rss/1048576),
+				count:ig.data.order.length,
+			}))
+			sample.heapMiB = Math.round(usedSize/1048576)
+			sample.seconds = Math.round((Date.now()-start)/1000)
+			sample.steps = steps
+			console.log('Soak',JSON.stringify(sample))
+			assert.equal(sample.count,count)
+			assert.ok(sample.images > 0 && sample.images < 1000)
+			samples.push(sample)
+			last = Date.now() } }
+	await cdp.detach()
+	if(samples.length >= 5){
+		const warm = samples[Math.floor(samples.length/2)]
+		const end = samples.at(-1)
+		assert.ok(end.heapMiB < warm.heapMiB*1.5+16, 'Retained heap grew during navigation')
+		assert.ok(end.nodes < warm.nodes+500, 'Ribbon DOM grew during navigation') }
 }
 
 test().catch(err => {
