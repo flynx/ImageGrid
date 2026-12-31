@@ -402,7 +402,11 @@ async function checkClientReview(app, viewer, dir){
 		try {
 			window.alert = message => { warning = message }
 			img.size = 0
-			await ig.clientReview()
+			try {
+				await ig.clientReview()
+				throw Error('Client review reported success for a changed original')
+			} catch(err){
+				if(!String(err).includes('Original changed since indexing')){ throw err } }
 			return warning
 		} finally {
 			img.size = saved

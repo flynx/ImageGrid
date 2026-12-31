@@ -353,7 +353,7 @@ var ElectronHostActions = actions.Actions({
 		core.doc`Review visible local photos with temporary picks.
 			Use Left and Right to browse and Space to pick. Copy the
 			list before closing to keep it. The index is never changed.`,
-		async function(){
+		function(){
 			var images = this.images
 			var data = this.data
 			var revision = this.__index_revision
@@ -378,16 +378,18 @@ var ElectronHostActions = actions.Actions({
 				return window.alert('Open local photos to start a client review.') }
 			// Check the entire selection before showing even the first frame.
 			// A folder or collection switch during the checks cancels the request.
-			try {
+			var opening = (async () => {
 				for(var i = 0; i < originals.length; i += 32){
 					await Promise.all(originals.slice(i,i+32).map(img =>
 						this.verifyCachedPreview(img)))
 					if(images !== this.images || data !== this.data
 							|| revision !== this.__index_revision){
-						return window.alert('Selection changed. Reopen client review.') } }
-			} catch(err){
-				return window.alert('Could not start client review.\n' + err.message) }
-			electron.ipcRenderer.send('client-review',photos,start) }],
+						throw new Error('Selection changed. Reopen client review.') } }
+				electron.ipcRenderer.send('client-review',photos,start) })()
+			// Menu actions need a visible warning. Awaiting callers also
+			// need the failure rather than a successful, empty result.
+			opening.catch(err => window.alert('Could not start client review.\n' + err.message))
+			return opening }],
 
 	showInFolder: ['File|Image/Show in $folder',
 		function(image){
