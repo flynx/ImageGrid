@@ -71,3 +71,10 @@ For a portable selection, use **File → Export index…**. Dropped files and ex
 
 * With **Clean target** enabled, ImageGrid prepares the new export separately. It moves the previous destination to a hidden sibling such as `.Picks.20270101120000001` before putting the new folder in place. Keep that backup until you have checked the result. Choose a destination clear of source indexes, originals and previews.
 * With **Clean target** disabled, ImageGrid writes into the existing folder. Export index stops before copying if the destination already contains an index. A link inside the output path or an image name collision also stops the export. Files already copied during that attempt can remain. Choose a fresh folder if you need to keep the previous export intact.
+
+### Export a named collection
+
+Run `ig collections=card --full` for the ID and title. Give either one to
+`ig export from=card "collection=Short list" to=./proofs`. A missing or
+unreadable collection stops the export. Open each card separately when
+working with multiple indexes.

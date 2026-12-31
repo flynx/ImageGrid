@@ -395,7 +395,7 @@ var CollectionActions = actions.Actions({
 		NOTE: when current collection is removed from .collections this 
 			will not save state when loading another collection...
 		`,
-		function(collection){
+		function(collection, wait=false){
 			var that = this
 			var force = collection == '!'
 			collection = collection == '!' ? 
@@ -438,13 +438,13 @@ var CollectionActions = actions.Actions({
 					crop_mode == 'all' ? 'crop': null) }
 
 			// load collection...
-			// XXX should this be sync???
-			//return this.ensureCollection(collection)
-			this.ensureCollection(collection)
+			// Keep the interactive chaining API. CLI callers must await errors.
+			var loading = this.ensureCollection(collection)
 				.then(function(){
 					var data = collection_data.data
 
 					if(!data){
+						if(wait){ throw new Error('Missing collection data: '+collection) }
 						return }
 
 					// current...
@@ -494,7 +494,8 @@ var CollectionActions = actions.Actions({
 									// cleanup...
 									if(collection == null){
 										delete this.location.collection } } }, 
-							collection) }) }],
+							collection) })
+			if(wait){ return loading } }],
 	// XXX should this call .loadCollection('!') when saving to current
 	// 		collection???
 	// 		This would reaload the view to a consistent (just saved) 

@@ -691,22 +691,15 @@ var CLIActions = actions.Actions({
 
 			return this.loadIndex(path)
 				.then(
-					function(){
-						// export collection...
+					async function(){
 						if(collection){
-							if(!that.collections || !that.collections[collection]){
+							var title = Object.hasOwn(that.collections || {}, collection)
+								? collection : that.collectionGIDs[collection]
+							if(!title || title === '!' || !Object.hasOwn(that.collections || {}, title)){
 								throw new Error('Unknown collection: '+ collection) }
-							var resolve
-							var reject
-							// XXX add a timeout???
-							that.one('collectionLoading.post', 
-								function(){
-									resolve(that.exportImages(options)) })
-							that.loadCollection(collection)
-							return new Promise(function(res, rej){
-								resolve = res
-								reject = rej }) }
-						// export root...
+							await that.loadCollection(title, true)
+							if(that.collection !== title){
+								throw new Error('Cannot load collection: '+ collection) } }
 						return that.exportImages(options) },
 					function(err){
 						// XXX how do we handle rejection???

@@ -129,3 +129,38 @@ test('initializing an empty folder reports the missing input before writing', as
 	assert.match(result.stderr, /No images found/)
 	assert.ok(!(await readdir(dir)).includes('.ImageGrid'))
 })
+
+test('CLI lists and exports a lazy collection by title or ID after two updates', async t => {
+	const {dir, ok, run} = await session(t)
+	const root = path.join(dir,'card')
+	await mkdir(root)
+	const photo = color => sharp({create:{width:80,height:60,channels:3,background:color}}).jpeg()
+	await photo('red').toFile(path.join(root,'first.jpg'))
+	ok('init=card')
+	const index = path.join(root,'.ImageGrid')
+	const data = (await readdir(index)).find(f=>f.endsWith('-data.json'))
+	const stamp = data.split('-')[0]
+	const title = 'Мой отбор'
+	const group = path.join(index,'collections','chosen')
+	await mkdir(group,{recursive:true})
+	await writeFile(path.join(index,stamp+'-collections.json'),JSON.stringify({chosen:{title,count:1}}))
+	await writeFile(path.join(group,data),await readFile(path.join(index,data)))
+	await photo('blue').toFile(path.join(root,'second.jpg'))
+	ok('update=card')
+	ok('update=card')
+	assert.match(ok('info=card'),/Image count: 2/)
+	assert.equal(ok('collections=card'),title)
+	assert.equal(ok('collections=card','--full'),'chosen '+title)
+	const exportArgs = (name,dest) => ['export','from=card','collection='+name,'to='+path.join(dir,dest)]
+	for(const [name,dest] of [[title,'title'],['chosen','gid']]){
+		ok(...exportArgs(name,dest))
+		const photos = await readdir(path.join(dir,dest))
+		assert.equal(photos.length,1)
+		const pixel = await sharp(path.join(dir,dest,photos[0])).raw().toBuffer()
+		assert.ok(pixel[0]>240 && pixel[2]<10) }
+	assert.notEqual(run(...exportArgs('unknown','bad')).status,0)
+	await writeFile(path.join(group,data),'broken')
+	const bad = run(...exportArgs(title,'damaged'))
+	assert.notEqual(bad.status,0)
+	assert.match(bad.stderr,/data.json/)
+})
