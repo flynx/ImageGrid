@@ -486,7 +486,7 @@ var MetadataUIActions = actions.Actions({
 						var elem = this.graph = 
 							Object.assign(
 								this.graph 
-									|| document.createElement('ig-image-graph'), 
+									|| graph.createGraph(),
 								config,
 								// orientation....
 								{

@@ -38,7 +38,7 @@ If a save stopped after publishing some files, history hides that revision and l
 
 * **The index opens.** On a working copy, choose **File → Edit history…** and select the last good save. Check the result. **File → Save (full)** records the restored state as a new revision.
 * **The index fails to open.** Keep the error message and preserve the entire directory, including any `.saving-…` folder. Restore a verified backup first. Avoid deleting individual JSON files or rebuilding the damaged index in place.
-* **Only a damaged copy is available.** In a fresh Viewer session, advanced users can open an earlier save from the developer console. Use the absolute path of a working copy and the exact numeric prefix of an earlier JSON filename.
+* **Only a damaged copy is available.** In a fresh Viewer session, advanced users can open an earlier save from the developer console. Select the Electron Isolated Context in the console context menu. Use the absolute path of a working copy and the exact numeric prefix of an earlier JSON filename.
 
 ```js
 await window.ig.loadIndex('/Volumes/Photos/June-recovery', '20260606112233040')

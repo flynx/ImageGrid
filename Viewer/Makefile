@@ -307,12 +307,12 @@ BACKUP_EXT := .ig-backup
 LICENSE = LICENSE
 BUILD_INFO = $(BUILD_DIR)/INFO
 PROJECT_FILES = package.json
-HTML_FILES := $(wildcard *.html)
+HTML_FILES := $(sort $(wildcard *.html) desktop.html)
 
 # XXX should this be a wildcard???
 GENERATED_JS_FILES := \
 	version.js
-GENERATED_FILES := \
+GENERATED_FILES := desktop.html \
 	$(GENERATED_JS_FILES) \
 	$(APP_NAME).desktop
 
@@ -461,7 +461,7 @@ doc: $(DOC_FILES)
 
 .PHONY: dev
 dev: ## Build the development environment
-dev: $(JS_FILES) $(NODE_DIR) $(PATCHES)
+dev: desktop.html $(JS_FILES) $(NODE_DIR) $(PATCHES)
 
 .PHONY: dev-npm
 dev-npm: ## Install the npm global dev package (might need sudo)
@@ -669,6 +669,9 @@ $(BUILD_INFO): Makefile $(CSS_FILES) $(NODE_DIR) $(PROJECT_FILES) \
 	@echo "commit: $(COMMIT)" | tee -a "$@"
 	@echo "electron: $(ELECTRON_VERSION)" | tee -a "$@"
 
+
+desktop.html: index.html scripts/desktop-page.cjs
+	node scripts/desktop-page.cjs
 
 # basic templates...
 # XXX revise $LAUNCHER -- should it be absolute or relative and when???

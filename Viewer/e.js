@@ -107,9 +107,9 @@ function createSplash(force=false){
 	splash.on('closed', function(){
 		if(splash === SPLASH){
 			SPLASH = null
-			WIN && WIN.webContents.executeJavaScript('document.appSplashScreen = false') } })
+			WIN && WIN.webContents.send('viewer-state', {appSplashScreen: false}) } })
 
-	WIN && WIN.webContents.executeJavaScript('document.appSplashScreen = true')
+	WIN && WIN.webContents.send('viewer-state', {appSplashScreen: true})
 	if(SPLASH_TIMEOUT){
 		setTimeout(function(){
 			if(!splash.isDestroyed()){
@@ -135,9 +135,12 @@ function createWindow(force=false){
 	// Create the browser window.
 	WIN = new BrowserWindow({
 		webPreferences: {
-			nodeIntegration: true,
-			nodeIntegrationInWorker: true,
-			contextIsolation: false,
+			nodeIntegration: false,
+			nodeIntegrationInWorker: false,
+			contextIsolation: true,
+			// The isolated preload owns the existing native image pipeline.
+			sandbox: false,
+			preload: path.join(__dirname, 'preload.js'),
 		},
 
 		// let the window get ready before we show it to the user...
@@ -158,26 +161,17 @@ function createWindow(force=false){
 	})
 	// disable default menu...
 	WIN.setMenu(null)
-	WIN.loadURL(url.format({
-		pathname: path.join(__dirname, 'index.html'),
-		protocol: 'file:',
-		slashes: true,
-	}))
+	WIN.webContents.setWindowOpenHandler(() => ({action:'deny'}))
+	WIN.webContents.on('will-navigate', event => event.preventDefault())
+	WIN.webContents.on('will-attach-webview', event => event.preventDefault())
+	WIN.loadURL(url.pathToFileURL(path.join(__dirname, 'desktop.html')).href)
 
-	WIN.once('ready-to-show', 
-		function(){ 
-			WIN.webContents.executeJavaScript(`
-				document.readyToShow = true 
-
-				// XXX make these a prop...
-				document.appFullScreen = false
-				document.appDevTools = false
-			`) 
-			// splash screen...
-			WIN.webContents.executeJavaScript(
-				SPLASH ?
-					'document.appSplashScreen = true'
-					: 'document.appSplashScreen = false') })
+	WIN.webContents.on('did-finish-load', function(){
+		WIN.webContents.send('viewer-state', {
+			readyToShow: true,
+			appDevTools: WIN.webContents.isDevToolsOpened(),
+			appSplashScreen: !!SPLASH,
+		}) })
 	// On macOS a request can complete asynchronously. Window manager
 	// shortcuts can also change the state without sending a renderer IPC.
 	WIN.on('enter-full-screen', function(){
@@ -190,10 +184,10 @@ function createWindow(force=false){
 	// devtools...
 	WIN.webContents.on('devtools-opened', 
 		function(){
-			WIN && WIN.webContents.executeJavaScript('document.appDevTools = true') })
+			WIN && WIN.webContents.send('viewer-state', {appDevTools: true}) })
 	WIN.webContents.on('devtools-closed', 
 		function(){
-			WIN && WIN.webContents.executeJavaScript('document.appDevTools = false') })
+			WIN && WIN.webContents.send('viewer-state', {appDevTools: false}) })
 
 	// handle env...
 	// devtools for different windows...

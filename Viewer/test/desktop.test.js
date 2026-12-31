@@ -12,11 +12,14 @@ function desktop(){
 	const ipcMain = new EventEmitter()
 	const app = Object.assign(new EventEmitter(), {isReady: () => true, isPackaged: true})
 	class BrowserWindow extends EventEmitter {
-		constructor(){
+		constructor(options){
 			super()
+			this.options = options
 			windows.push(this)
 			this.webContents = Object.assign(new EventEmitter(), {
 				mainFrame: {},
+				setWindowOpenHandler: fn => { this.open = fn },
+				send: () => {},
 				executeJavaScript: async () => {},
 				openDevTools: () => { this.tools = true },
 				closeDevTools: () => { this.tools = false },
@@ -87,4 +90,17 @@ test('old splash callbacks cannot show or close a replacement window', async () 
 	send('closeSplashScreen')
 	timers.at(-1).fn()
 	assert.ok(replacement.closed)
+})
+
+test('desktop content cannot start a second window or navigate the privileged preload', () => {
+	const {viewer} = desktop()
+	const prefs = viewer.options.webPreferences
+	assert.equal(prefs.nodeIntegration, false)
+	assert.equal(prefs.nodeIntegrationInWorker, false)
+	assert.equal(prefs.contextIsolation, true)
+	assert.equal(viewer.open().action, 'deny')
+	for(const event of ['will-navigate','will-attach-webview']){
+		let blocked = false
+		viewer.webContents.emit(event, {preventDefault(){ blocked = true }})
+		assert.ok(blocked) }
 })

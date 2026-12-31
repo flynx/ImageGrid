@@ -6,6 +6,19 @@ const path = require('node:path')
 const {setTimeout: delay} = require('node:timers/promises')
 const {_electron} = require('playwright-core')
 
+// Drive the preload through the test driver's main-process handle. No
+// automation interface or privileged globals are installed in the page.
+function isolatedViewer(win){
+	const evaluate = (fn,arg) => win.evaluate((w,code) =>
+		w.webContents.executeJavaScriptInIsolatedWorld(999,[{code}]),
+		'('+fn.toString()+')('+JSON.stringify(arg)+')')
+	return {evaluate, async waitForFunction(fn,arg,{timeout=15000}={}){
+		const until = Date.now()+timeout
+		while(!await evaluate(fn,arg)){
+			if(Date.now() > until){ throw Error('Timed out waiting for '+fn) }
+			await delay(40) } }}
+}
+
 async function test(){
 	assert.ok(process.argv[2], 'Pass the directory containing the unpacked application')
 	const cwd = path.resolve(process.argv[2])
@@ -38,13 +51,22 @@ async function test(){
 		assert.equal(fs.realpathSync(userData), fs.realpathSync(profile))
 		let page
 		for(let i = 0; i < 300 && !page; i++){
-			page = app.windows().find(p => p.url().endsWith('/index.html'))
+			page = app.windows().find(p => p.url().endsWith('/desktop.html'))
 			if(!page){ await delay(50) } }
 		assert.ok(page, 'The main window never opened')
-		await page.waitForFunction(() => window.ig && ig.isReady() && ig.ribbons && ig.data)
+		assert.deepEqual(await page.evaluate(() => [typeof require, typeof process,
+			typeof requirejs, typeof ig, typeof nodeRequire]),Array(5).fill('undefined'))
+		const viewer = isolatedViewer(await app.browserWindow(page))
+		await viewer.waitForFunction(() => window.ig && ig.isReady() && ig.ribbons && ig.data)
+		assert.ok(await viewer.evaluate(() => {
+			const graph = requirejs('lib/components/ig-image-graph').createGraph()
+			graph.mode = 'R'
+			return graph.mode === 'R' && !!graph.shadowRoot.querySelector('canvas.graph')
+		}))
+		console.log('Verified isolated viewer and metadata graph')
 		// Check image transforms in the actual packaged stylesheet. A solid
 		// color photo and dimensions alone cannot reveal an inverted axis.
-		const matrices = await page.evaluate(() => {
+		const matrices = await viewer.evaluate(() => {
 			const image = document.createElement('div')
 			image.className = 'image'
 			image.style.transition = 'none'
@@ -68,7 +90,7 @@ async function test(){
 					throw new Error(options.message) }
 				globalThis.discardPrompts++
 				return 0 } })
-		const result = await page.evaluate(async home => {
+		const result = await viewer.evaluate(async home => {
 			// Generate and decode all images with the packaged native module.
 			const sharp = requirejs('sharp')
 			const fs = requirejs('fs')
@@ -93,25 +115,25 @@ async function test(){
 		shortcuts.push([modifier + '+z', 1], [modifier + '+Shift+Z', 2])
 		for(const [key, count] of shortcuts){
 			await page.keyboard.press(key)
-			await page.waitForFunction(([count, gid]) =>
+			await viewer.waitForFunction(([count, gid]) =>
 				ig.data.ribbon_order.length === count
 				&& (count === 1 || ig.data.getImages('first')[0] === gid),
 				[count, result.selected], {timeout: 5000})
 			console.log('Verified', key) }
-		await page.evaluate(selected => {
+		await viewer.evaluate(selected => {
 			ig.data.tag('pick', selected)
 			ig.close()
 		}, result.selected)
 		for(let i = 0; i < 50 && !await app.evaluate(() => globalThis.discardPrompts); i++){
 			await delay(50) }
 		assert.equal(await app.evaluate(() => globalThis.discardPrompts), 1)
-		assert.ok(await page.evaluate(() => ig.isReady() && !!ig.changes),
+		assert.ok(await viewer.evaluate(() => ig.isReady() && !!ig.changes),
 			'Cancel lost the unsaved session')
 		await page.keyboard.press(modifier + '+s')
-		await page.waitForFunction(() => ig.changes === false && ig.location.from && !ig.modal,
+		await viewer.waitForFunction(() => ig.changes === false && ig.location.from && !ig.modal,
 			null, {timeout: 10000})
 		console.log('Saved via', modifier + '+s')
-		const reopened = await page.evaluate(async ({dir, out, selected}) => {
+		const reopened = await viewer.evaluate(async ({dir, out, selected}) => {
 			const fs = requirejs('fs')
 			const sharp = requirejs('sharp')
 			const path = requirejs('path')
@@ -131,7 +153,7 @@ async function test(){
 		// A local smoke run must leave the photographer's clipboard untouched.
 		if(process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted'){
 			await app.browserWindow(page).then(win => win.evaluate(w => w.focus()))
-			const expected = await page.evaluate(async () => {
+			const expected = await viewer.evaluate(async () => {
 				const path = requirejs('path')
 				ig.images[ig.current].orientation = 90
 				const original = ig.images.getBestPreview(ig.current, undefined, true).url
@@ -149,7 +171,7 @@ async function test(){
 			console.log('Copied the rotated photo and its path') }
 		// Exercise the window handlers synchronously. A manual pause must
 		// survive a focus change, even after an automatic pause and resume.
-		const playback = await page.evaluate(() => {
+		const playback = await viewer.evaluate(() => {
 			ig.toggleSlideshow('on')
 			function dispatch(name){
 				window.dispatchEvent(new Event(name))
@@ -161,7 +183,7 @@ async function test(){
 			} finally {
 				ig.toggleSlideshow('off') } })
 		assert.deepEqual(playback, ['paused', 'running', 'paused', 'paused'])
-		await checkDroppedFiles(page, home, result.dir)
+		await checkDroppedFiles(page, viewer, home, result.dir)
 		console.log('Desktop package verified on', process.platform, process.arch)
 	} finally {
 		// Do not strand a failed test behind the intercepted cancel response.
@@ -173,21 +195,21 @@ async function test(){
 
 // Use real disk-backed File objects so webUtils.getPathForFile goes through
 // Electron. The HTML drop event itself is synthetic and needs no OS drag UI.
-async function checkDroppedFiles(page, home, source){
+async function checkDroppedFiles(page, viewer, home, source){
 	const cards = path.join(home, 'Cards')
 	const files = ['red', 'blue'].map(color => {
 		const file = path.join(cards, color, 'Кадр 01.jpg')
 		fs.mkdirSync(path.dirname(file), {recursive:true})
 		fs.copyFileSync(path.join(source, color + '.jpg'), file)
 		return file })
-	await page.evaluate(() => {
+	await viewer.evaluate(() => {
 		const input = document.createElement('input')
 		input.type = 'file'
 		input.multiple = true
 		input.id = 'test-drop'
 		document.body.append(input) })
 	await page.locator('#test-drop').setInputFiles(files)
-	const loaded = await page.evaluate(() => {
+	const loaded = await viewer.evaluate(() => {
 		const input = document.querySelector('#test-drop')
 		const dataTransfer = new DataTransfer()
 		for(const file of input.files){ dataTransfer.items.add(file) }
@@ -198,7 +220,7 @@ async function checkDroppedFiles(page, home, source){
 		return ig.data.order.map(gid => ig.images[gid].path) })
 	assert.deepEqual(loaded.map(name => path.normalize(name)), files)
 	// Check the shell arguments without opening a file manager on the host.
-	const revealed = await page.evaluate(() => {
+	const revealed = await viewer.evaluate(() => {
 		const shell = requirejs('electron').shell
 		const original = shell.showItemInFolder
 		const calls = []
@@ -210,9 +232,9 @@ async function checkDroppedFiles(page, home, source){
 			shell.showItemInFolder = original } })
 	assert.deepEqual(revealed, files)
 	const dest = path.join(home, 'Dropped')
-	await page.evaluate(async path => { await ig.exportIndex({path}) }, dest)
+	await viewer.evaluate(async path => { await ig.exportIndex({path}) }, dest)
 	fs.renameSync(cards, cards + '-offline')
-	const paths = await page.evaluate(async path => {
+	const paths = await viewer.evaluate(async path => {
 		await ig.loadIndex(path)
 		return ig.data.order.map(gid => ig.images[gid].path) }, dest)
 	assert.equal(paths.length, 2)

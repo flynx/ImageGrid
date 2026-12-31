@@ -639,7 +639,18 @@ object.Constructor('igImageGraph', HTMLElement, {
 
 		return this },
 })
-window.customElements.define('ig-image-graph', igImageGraph)
+if(window.customElements){
+	window.customElements.define('ig-image-graph', igImageGraph) }
+
+// Chromium does not expose a custom element registry in isolated worlds.
+// Initialize the same component on a local element without crossing worlds.
+module.createGraph = function(){
+	var elem = document.createElement('ig-image-graph')
+	if(!window.customElements){
+		Object.setPrototypeOf(elem, igImageGraph.prototype)
+		elem.__init__()
+		elem.connectedCallback() }
+	return elem }
 
 
 
