@@ -38,3 +38,102 @@ test('reset restores independent nested bindings, even after a second edit', () 
 		assert.notEqual(context.keybindings.Slideshow.drop, previous.Slideshow.drop)
 	}
 })
+
+test('switching keyboard targets detaches the old handler and stopping detaches the new one', t => {
+	function target(){
+		const callbacks = []
+		return {
+			keydown(fn){ callbacks.push(fn) },
+			off(event, fn){
+				assert.equal(event, 'keydown')
+				const i = callbacks.indexOf(fn)
+				if(i >= 0) callbacks.splice(i, 1)
+			},
+			press(){ callbacks.forEach(fn => fn()) },
+		}
+	}
+	const first = target()
+	const second = target()
+	const ctx = Object.create(Keyboard.actions)
+	ctx.config = {'keyboard-event-source': 'viewer', 'keyboard-max-key-repeat-rate': -1}
+	ctx.keyPress = t.mock.fn()
+	ctx.dom = first
+	ctx.toggleKeyboardHandling('on')
+	first.press()
+	ctx.dom = second
+	ctx.toggleKeyboardHandling('on')
+	first.press()
+	second.press()
+	ctx.toggleKeyboardHandling('off')
+	second.press()
+	assert.equal(ctx.keyPress.mock.callCount(), 2)
+})
+
+const {Slideshow} = load('features/ui-slideshow')
+const toggle = Slideshow.handlers.find(([name]) => name == 'toggleSlideshow')[1]
+
+function slideshow(){
+	const win = new EventTarget()
+	const listeners = []
+	const dom = {
+		0: {ownerDocument: {defaultView: win}},
+		on(name, fn){
+			listeners.push({name, fn})
+			return this
+		},
+		off(name, fn){
+			for(let i = listeners.length - 1; i >= 0; i--){
+				if(listeners[i].name == name && listeners[i].fn == fn) listeners.splice(i, 1)
+			}
+			return this
+		},
+	}
+	const ctx = {
+		dom, config: {}, running: true, timer: 'running',
+		toggleSlideshow(){ return this.running ? 'on' : 'off' },
+		toggleSlideshowTimer(state){
+			if(state == '?') return this.timer
+			this.timer = state
+		},
+	}
+	toggle.call(ctx)
+	return {ctx, win, listeners}
+}
+
+test('restarting the slideshow timer never duplicates the click handler', () => {
+	const {ctx, listeners} = slideshow()
+	toggle.call(ctx)
+	toggle.call(ctx)
+	assert.equal(listeners.filter(e => e.name == 'click').length, 1)
+	ctx.running = false
+	toggle.call(ctx)
+	assert.equal(listeners.length, 0)
+})
+
+test('window focus resumes an automatic pause only and respects manual pauses', () => {
+	const {ctx, win} = slideshow()
+	win.dispatchEvent(new Event('blur'))
+	win.dispatchEvent(new Event('blur'))
+	assert.equal(ctx.timer, 'paused')
+	win.dispatchEvent(new Event('focus'))
+	assert.equal(ctx.timer, 'running')
+	ctx.timer = 'paused'
+	win.dispatchEvent(new Event('blur'))
+	win.dispatchEvent(new Event('focus'))
+	assert.equal(ctx.timer, 'paused')
+	ctx.timer = 'running'
+	ctx.config['slideshow-pause-on-blur'] = false
+	toggle.call(ctx)
+	win.dispatchEvent(new Event('blur'))
+	assert.equal(ctx.timer, 'running')
+})
+
+test('a stopped slideshow never resumes from a late focus event', () => {
+	const {ctx, win} = slideshow()
+	win.dispatchEvent(new Event('blur'))
+	ctx.running = false
+	ctx.timer = 'off'
+	toggle.call(ctx)
+	win.dispatchEvent(new Event('focus'))
+	assert.equal(ctx.timer, 'off')
+})

@@ -859,6 +859,9 @@ var KeyboardActions = actions.Actions({
 
 			// start/reset keyboard handling...
 			if(state == 'on'){
+				// The configured target may have changed since the previous start.
+				if(this.__keyboard_handler){
+					this.__keyboard_event_source.off('keydown', this.__keyboard_handler) }
 				// NOTE: the target element must be focusable...
 				var target =
 				this.__keyboard_event_source =
@@ -867,10 +870,6 @@ var KeyboardActions = actions.Actions({
 					: this.config['keyboard-event-source'] == 'viewer' ? this.dom
 					: this.config['keyboard-event-source'] == 'document' ? $(document)
 					: $(this.config['keyboard-event-source'])
-
-				// need to reset...
-				this.__keyboard_handler
-					&& target.off('keydown', this.__keyboard_handler)
 
 				// make the base handler...
 				var handler = this.keyPress.bind(this)
