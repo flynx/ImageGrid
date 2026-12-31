@@ -3019,6 +3019,8 @@ var DataPrototype = {
 			: data
 		var version = data.version
 		data = formats.updateData(data, DATA_VERSION)
+		if(data.tags && this.tags instanceof tags.Tags){
+			this.tags.load(data.tags) }
 
 		// report version change...
 		delete this.version_updated
@@ -3366,13 +3368,6 @@ var DataWithTagsPrototype = {
 			DataWithTags.prototype.json, this, ...arguments)
 		json.tags = this.tags.json()
 		return json },
-	load: function(data, clean){
-		//var res = DataWithTagsPrototype.__proto__.load.apply(this, arguments)
-		var res = object.parentCall(
-			DataWithTags.prototype.load, this, ...arguments)
-		data.tags
-			&& res.tags.load(data.tags)
-		return res },
 }
 
 

@@ -789,7 +789,8 @@ core.ImageGridFeatures.Feature({
 
 				d.current = json.current || d.current
 
-				var img = images.Images(json.images)
+				// In Gen1, the image records lived inside the ribbon data.
+				var img = images.Images(json.images || d.images)
 
 				// handle base-path... 
 				// XXX do we actually need this???

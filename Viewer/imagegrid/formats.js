@@ -34,14 +34,8 @@ function(data){
 
 // Convert legacy Gen1 data format to Gen3 format version 2.0+
 //
-// XXX external deps:
-// 		imageDateCmp
-//module.convertDataGen1 =
 module.VERSIONS['2.0'] =
 function(data, cmp){
-	// XXX there should be a better way to report this...
-	console.log('\t\tUpdating to:', '2.0')
-
 	var res = {
 		data: {
 			version: '2.0',
@@ -53,7 +47,7 @@ function(data, cmp){
 	}
 	cmp = cmp == null ?
 			function(a, b){ 
-				return imageDateCmp(a, b, null, res.images) }
+				return (res.images[a].ctime ?? 0) - (res.images[b].ctime ?? 0) }
 			: cmp
 	var ribbons = res.data.ribbons
 	var order = res.data.order
@@ -77,8 +71,8 @@ function(data, cmp){
 	cmp 
 		&& order.sort(cmp)
 
-	// XXX STUB
-	res.data.current = order[0]
+	if(!Object.hasOwn(images, res.data.current)){
+		res.data.current = order[0] }
 
 	return res }
 
@@ -92,49 +86,27 @@ function(data, cmp){
 //
 module.VERSIONS['3.0'] =
 function(data){
-	data = 
-		data.version < '2.0' ? 
-			module.VERSIONS['2.0'](data) 
-			: data
+	var legacy = data.version < '2.0' && module.VERSIONS['2.0'](data)
+	data = legacy ? legacy.data : data
+	var model = require('imagegrid/data').Data()
+	var res = {
+		version: '3.0',
+		current: data.current,
+		order: data.order.slice(),
+		ribbon_order: [],
+		ribbons: {},
+	}
+	if(legacy){
+		res.images = legacy.images }
 
-	// XXX is this the right way to go???
-	var that = require('imagegrid/data').Data()
-
-	var res = {}
-	res.version = '3.0'
-	// XXX there should be a better way to report this...
-	console.log('\t\tUpdating to:', res.version)
-	res.current = data.current
-	res.order = data.order.slice()
-	res.ribbon_order = 
-		data.ribbon_order == null ? 
-			[] 
-			: data.ribbon_order.slice()
-	res.ribbons = {} 
-
-	// generate gids...
-	// NOTE: this will use the structures stored in data if available, 
-	// 		otherwise new structures will be generated...
-	// NOTE: we need to do this anyway as we also need to deep-copy the 
-	// 		ribbons...
-	var keys = 
-		data.ribbon_order != null ? 
-			data.ribbon_order 
-			: Object.keys(data.ribbons)
+	var keys = data.ribbon_order || Object.keys(data.ribbons)
 	keys.forEach(function(k){
-		var gid = 
-			k*1 == null ? 
-				k 
-				: that.newGID()
+		var gid = Array.isArray(data.ribbons) ? model.newGID() : k
 		res.ribbon_order.push(gid)
-		res.ribbons[gid] = data.ribbons[k].slice() })
-
-	// we set the base to the first ribbon...
-	res.base = 
-		data.base == null ? 
-			res.ribbon_order[0] 
-			: res.base
-
+		res.ribbons[gid] = data.ribbons[k].slice()
+		if(data.base != null && String(data.base) == String(k)){
+			res.base = gid } })
+	res.base ??= res.ribbon_order[0]
 	return res }
 
 
@@ -146,8 +118,6 @@ function(data){
 			: data
 
 	res.version = '3.1'
-	// XXX there should be a better way to report this...
-	console.log('\t\tUpdating to:', res.version)
 
 	data.tags
 		&& (res.tags = { tags: data.tags })
@@ -195,20 +165,19 @@ module.getLatestUpdaterVersion = function(){
 // 		as-is.
 module.updateData = function(data, version, clean){
 	var v = version || module.getLatestUpdaterVersion()
-
-	// patch a typo (.varsion -> .version)...
-	//
-	// NOTE: this was discovered during the transition to v3.1, thus 
-	// 		anything later than that (201812) is OK...
-	// 		...this affects pre-release versions only.
-	// NOTE: yes, it's a typo in the format version =)
-	var version = data.version || data.varsion
-	data.version = version
+	// Pre-release indexes used "varsion". The viewer also builds a
+	// versionless order from loose images. Gen1 stored images in ribbons.
+	var source = data.version ?? data.varsion
+	if(source == null){
+		source = Array.isArray(data.ribbons) && !data.order ? '1.0' : v }
+	source = String(source).replace(/^(\d+)$/, '$1.0')
+	if(!['1.0', '2.0', '3.0', '3.1'].includes(source) || source > v){
+		throw new Error('Unsupported ImageGrid data version: '+ source) }
+	data = {...data, version: source}
 	delete data.varsion
-
-	var res = data.version < v
-		? module.VERSIONS[v](data) 
-		: completeData(data)
+	var res = source == v ?
+		completeData(data)
+		: module.VERSIONS[v](data)
 
 	!clean
 		&& Object.keys(data)
