@@ -522,6 +522,9 @@ var FileSystemLoaderActions = actions.Actions({
 									: l
 
 								// update .path and .base_path if they change...
+								if((that.location.loaded || []).length > 1
+										&& images[gid].base_path != base){
+									return }
 								if(images[gid].base_path != base){
 									// XXX
 									console.warn('getPreviews(..): changing .base_path of image:', gid)
@@ -1700,35 +1703,59 @@ var EXPORT_PREVIEW_NAME = '%(fav)l%n%(-%c)c'
 // Only a missing component can be ignored. Other errors must stop the export.
 async function physicalPath(path){
 	try {
-		return await fse.realpath(path)
+		return await requirejs('fs').promises.realpath(path)
 	} catch(err){
 		var parent = pathlib.dirname(path)
 		if(err.code != 'ENOENT' || path == parent){
 			throw err }
 		return pathlib.join(await physicalPath(parent), pathlib.basename(path)) } }
 
+// A volume can accept different spellings of the same directory.
+// Native realpath resolves existing components, including case on macOS.
+// Also compare directory identities when both sides already exist.
+async function containsDirectory(parent, child){
+	if(isInside(parent, child)){ return true }
+	var stat = async function(path){
+		try { return await fse.stat(path, {bigint: true}) }
+		catch(err){ if(err.code != 'ENOENT'){ throw err } } }
+	var root = await stat(parent)
+	if(!root || !root.ino){ return false }
+	for(;;){
+		var entry = await stat(child)
+		if(entry && entry.dev == root.dev && entry.ino == root.ino){ return true }
+		var next = pathlib.dirname(child)
+		if(next == child){ return false }
+		child = next } }
+
 // A failed copy must not replace the previous export or publish an index
 // pointing to missing files. Only merge mode writes to an existing directory.
 async function exportTo(context, path, clean, logger, write){
 	var source = context.location.path
+	if(!source && (!path || !pathlib.isAbsolute(path))){
+		throw new Error('Choose an absolute export folder for dropped photographs.') }
+	var revision = context.__index_revision
 	// Export can yield while resolving paths or writing any one photo.
 	// Never resume against a different archive with matching IDs.
 	var images = context.images
 	var data = context.data
 	var checkSession = function(){
-		if(context.images !== images || context.data !== data || context.location.path !== source){
+		if(context.images !== images || context.data !== data || context.location.path !== source
+				|| context.__index_revision !== revision){
 			throw new Error('The active archive changed during export. Please retry.') } }
 	var target = pathlib.resolve(source || '.', path)
 	var roots = context.location.loaded || [source]
 	var realTarget = await physicalPath(target)
+	if(clean && (isInside(target, process.cwd())
+			|| await containsDirectory(realTarget, await physicalPath(process.cwd())))){
+		throw new Error('Cannot replace the working directory or its parent: '+ target) }
 	var conflict = function(){
 		throw new Error('Export would replace an image source: '+ target) }
 	for(var root of roots){
 		if(!root){ continue }
 		var index = pathlib.resolve(root, context.config['index-dir'] || '.ImageGrid')
 		if(isInside(index, target) || isInside(target, pathlib.resolve(root))
-				|| isInside(await physicalPath(index), realTarget)
-				|| isInside(realTarget, await physicalPath(pathlib.resolve(root)))){
+				|| await containsDirectory(await physicalPath(index), realTarget)
+				|| await containsDirectory(realTarget, await physicalPath(pathlib.resolve(root)))){
 			conflict() } }
 	var exists = await fse.pathExists(target)
 	if(exists && clean){
@@ -1746,6 +1773,10 @@ async function exportTo(context, path, clean, logger, write){
 			await Promise.all(records.slice(i, i + 64).map(check)) } }
 	if(exists && !(await fse.lstat(target)).isDirectory()){
 		throw new Error('Not an export directory: '+ target) }
+	if(exists && clean && typeof(window) != 'undefined' && window.confirm
+			&& (await fse.readdir(target)).length
+			&& !window.confirm('Move the entire folder to a hidden backup and replace it with this export?\n'+ target)){
+		throw new Error('Export cancelled.') }
 	if(exists && !clean){
 		checkSession()
 		return write(target, checkSession) }
@@ -2249,7 +2280,7 @@ var FileSystemWriterActions = actions.Actions({
 			var conflicts = this.imageNameConflicts()
 			var pattern = this.config['export-conflicting-image-name'] || '%n%(-%g)c'
 
-			return exportTo(this, path || './exported', clean_target_dir, logger, async function(dir, checkSession){
+			return exportTo(this, path || (this.location.path && './exported'), clean_target_dir, logger, async function(dir, checkSession){
 				var index_path = exportPath(dir, that.config['index-dir'])
 				if(await file.hasIndex(dir, that.config['index-dir'])){
 					throw new Error('Export index already exists in '+ dir
@@ -2276,7 +2307,7 @@ var FileSystemWriterActions = actions.Actions({
 								return false }
 							return true })
 						.sort(function(a, b){ return parseInt(b) - parseInt(a) })
-					if(!include_orig && original){
+					if((!include_orig || max_size) && original){
 						// A symlink or hard link is also the original, even if its
 						// name and advertised preview size are different.
 						var source = await fse.stat(pathlib.resolve(base, original))
@@ -2289,6 +2320,14 @@ var FileSystemWriterActions = actions.Actions({
 								if(stat.dev == source.dev && stat.ino == source.ino){
 									delete previews[size] } }
 							sizes = sizes.filter(function(size){ return size in previews }) } }
+					// Labels can be stale or wrong, even for an independent copy.
+					if(max_size){
+						for(var size of sizes){
+							var info = await requirejs('sharp')(pathlib.resolve(base, previews[size])).metadata()
+							if(!info.width || !info.height || Math.max(info.width, info.height) > max_size){
+								delete previews[size] } }
+						sizes = sizes.filter(function(size){ return size in previews }) }
+					checkSession()
 					var primary = original
 					if(!include_orig || !original || (max_size && !resize)){
 						var best = sizes.shift()
@@ -2308,6 +2347,13 @@ var FileSystemWriterActions = actions.Actions({
 						// filename in the copy, including for external previews.
 						if(pathlib.isAbsolute(relative)){
 							relative = pathlib.basename(relative) }
+						// A later preview scan derives ownership from the filename,
+						// even when the previous card's GID no longer applies.
+						var folder = pathlib.dirname(relative)
+						if(pathlib.dirname(folder) == that.config['index-dir']
+								&& /^\d+px$/.test(pathlib.basename(folder))){
+							var leaf = pathlib.basename(relative).replace(/^.*? - /, '')
+							relative = pathlib.join(folder, gid +' - '+ leaf) }
 						var to = exportPath(dir, relative)
 						if(destinations.has(to)){
 							to = exportPath(dir, pathlib.join(pathlib.dirname(relative),
@@ -2413,7 +2459,7 @@ var FileSystemWriterActions = actions.Actions({
 			clean_target_dir = clean_target_dir ?? settings['clean-target']
 			var conflicts = this.imageNameConflicts()
 
-			return exportTo(this, path || './exported-dirs', clean_target_dir, logger, async function(dir, checkSession){
+			return exportTo(this, path || (this.location.path && './exported-dirs'), clean_target_dir, logger, async function(dir, checkSession){
 				var img_dir = dir
 				for(var ribbon of that.data.ribbon_order.slice().reverse()){
 					checkSession()
@@ -2891,7 +2937,7 @@ var FileSystemWriterUIActions = actions.Actions({
 				function(){ 
 					return (settings['path'] = 
 						settings['path'] 
-						|| './') }], 
+						|| (actions.location.path ? './' : '')) }],
 				{ 
 					buttons: [
 						['browse', function(p){

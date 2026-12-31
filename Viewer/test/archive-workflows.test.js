@@ -86,3 +86,139 @@ test('read legacy initial sort deltas and save the first new order and cache as 
     assert.equal(result.status, 0, result.stderr)
     assert.match(result.stdout, /Image count: 3/)
 })
+
+test('02 | A preview rescan after merging cards must not export blue B when red A is selected', async t => {
+    const root = await temp(t)
+    const cards = root + '/cards'
+    let id
+    for (const [name, width, color] of [['A', 400, 'red'], ['B', 1600, 'blue']]) {
+        const card = grid()
+        const dir = cards + '/' + name
+        await jpeg(dir + '/one.jpg', width, color)
+        await card.loadImages(dir)
+        id ??= card.current
+        assert.equal(card.current, id)
+        if (name === 'B') {
+            const rel = '.ImageGrid/1080px/' + id + ' - one.jpg'
+            await jpeg(dir + '/' + rel, 1080, color)
+            card.images[id].preview = { '1080px': rel }
+        }
+        await card.saveIndex()
+    }
+    const merged = grid()
+    await merged.loadIndex(cards)
+    assert.equal(merged.data.order.length, 2)
+    assert.equal(merged.images[id].base_path, cards + '/A')
+    await merged.exportIndex({ path: root + '/merged' })
+    const fresh = grid()
+    await fresh.loadIndex(root + '/merged')
+    await fresh.getAllPreviews()
+    const out = root + '/selection'
+    await fresh.exportImages([id], { path: out, 'export-mode': 'copy best match', 'preview-size': 1000 })
+    const files = await fs.readdir(out)
+    assert.equal(files.length, 1)
+    const rgb = [...(await sharp(out + '/' + files[0]).raw().toBuffer()).subarray(0, 3)]
+    assert.ok(rgb[0] > 240 && rgb[2] < 15, 'Expected red, got RGB ' + rgb)
+})
+
+test('03 | Clean export must reject the source under another spelling on a case-insensitive volume', async t => {
+    const { ig, dir, root } = await shoot(t, 1)
+    const alias = root + '/shoot'
+    const alternate = await fs.stat(alias).catch(e => { if (e.code !== 'ENOENT') throw e })
+    if (!alternate || alternate.ino !== (await fs.stat(dir)).ino) return t.skip('Case-sensitive directory')
+    await ig.saveIndex()
+    const original = await fs.readFile(dir + '/one.jpg')
+    ig.makeResizedImage = resize
+    await assert.rejects(ig.exportImages({ path: alias, 'clean-target': true, 'export-mode': 'resize', 'preview-size': 200 }))
+    await fs.access(dir + '/.ImageGrid')
+    assert.deepEqual(await fs.readFile(dir + '/one.jpg'), original)
+})
+
+test('04 | Saving dropped files to the default ./ must leave unrelated working files in place', async t => {
+    const { root, dir } = await shoot(t, 1)
+    const cwd = root + '/unrelated'
+    await fs.mkdir(cwd)
+    await fs.writeFile(cwd + '/notes', 'keep')
+    const ig = grid()
+    ig.loadURLs([dir + '/one.jpg'])
+    assert.ok(!ig.location.path)
+    // Only the isolated test process enters this disposable directory.
+    const previous = process.cwd()
+    try {
+        process.chdir(cwd)
+        assert.equal(await fs.realpath('.'), await fs.realpath(cwd))
+        await ig.exportIndex({ ...ig.config['export-settings'], path: './' }).catch(err => t.diagnostic(err.message))
+    } finally { process.chdir(previous) }
+    assert.deepEqual(await fs.readdir(cwd), ['notes'])
+    assert.equal(await fs.readFile(cwd + '/notes', 'utf8'), 'keep')
+})
+
+test('09 | Moving an unprocessed frame during resize must not silently shorten the export', async t => {
+    const { ig, root } = await shoot(t, 2)
+    const out = root + '/resized'
+    const second = ig.data.order[1]
+    let moved = false
+    ig.makeResizedImage = async function (...args) {
+        const result = await resize.apply(this, args)
+        if (!moved) {
+            moved = true
+            ig.shiftImageUp(second)
+        }
+        return result
+    }
+    try {
+        await ig.exportImages({ path: out, 'export-mode': 'resize', 'preview-size': 200, 'clean-target': true })
+    } catch (err) {
+        assert.match(err.message, /changed|modified|cancel|retry/i)
+        await assert.rejects(fs.access(out), {code: 'ENOENT'})
+        return
+    }
+    assert.ok(moved)
+    const photos = (await fs.readdir(out, { recursive: true })).filter(f => f.endsWith('.jpg'))
+    assert.equal(photos.length, 2, 'Succeeded with the following files: ' + photos.join(', '))
+})
+
+test('10 | An 800px index export must not carry a 1600px original via a hard-linked preview', async t => {
+    const { ig, root, dir } = await shoot(t, 1)
+    await fs.link(dir + '/one.jpg', dir + '/alias.jpg')
+    ig.images[ig.current].preview = { '640px': 'alias.jpg' }
+    ig.makeResizedImage = resize
+    const out = root + '/shared'
+    await ig.exportIndex({ path: out, 'export-mode': 'resize', 'preview-size-limit': 800 })
+    const photos = (await fs.readdir(out, { recursive: true })).filter(f => f.endsWith('.jpg'))
+    assert.ok(photos.length)
+    for (const photo of photos) {
+        const { width } = await sharp(out + '/' + photo).metadata()
+        assert.ok(width <= 800, photo + ' is ' + width + 'px')
+    }
+})
+
+test('a size limit also excludes a mislabeled independent copy of the original', async t => {
+    const { ig, root, dir } = await shoot(t, 1)
+    await fs.copyFile(dir + '/one.jpg', dir + '/stale.jpg')
+    ig.images[ig.current].preview = { '320px': 'stale.jpg' }
+    ig.makeResizedImage = resize
+    const out = root + '/resized'
+    await ig.exportIndex({ path: out, 'export-mode': 'resize', 'preview-size-limit': 800 })
+    await assert.rejects(fs.access(out + '/stale.jpg'), { code: 'ENOENT' })
+    assert.equal((await sharp(out + '/one.jpg').metadata()).width, 800)
+    await assert.rejects(ig.exportIndex({ path: root + '/best', 'export-mode': 'copy best match' }, 800),
+        /No matching preview/)
+})
+
+test('absolute destinations cannot move the working directory or one of its parents', async t => {
+    const { root, dir } = await shoot(t, 1)
+    const ig = grid()
+    ig.loadURLs([dir + '/one.jpg'])
+    const parent = root + '/other'
+    const cwd = parent + '/project'
+    await fs.mkdir(cwd, {recursive: true})
+    const previous = process.cwd()
+    try {
+        process.chdir(cwd)
+        for (const dest of [cwd, parent]) {
+            await assert.rejects(ig.exportImages({path: dest, 'clean-target': true}), /working directory/)
+        }
+    } finally { process.chdir(previous) }
+    assert.deepEqual(await fs.readdir(cwd), [])
+})
