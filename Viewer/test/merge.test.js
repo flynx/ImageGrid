@@ -114,3 +114,20 @@ test('a later merge does not reuse an earlier conflict map', () => {
 	assert.equal(conflicts, undefined)
 	assert.equal(a.data.deconfliction, undefined)
 })
+
+test('editing a merged view does not change nested records on either incoming photo', () => {
+	const a = card('first', 'same.jpg')
+	const b = card('second', 'same.jpg', 'unique.jpg')
+	for(const gid of b.data.order){
+		b.images[gid].preview = {'400': 'small.jpg'}
+		b.images[gid].metadata = {keywords: ['original']}
+	}
+	const before = b.images.json()
+	merge(a, b)
+	for(const gid of a.data.order.slice(1)){
+		a.images[gid].preview['400'] = 'edited.jpg'
+		a.images[gid].metadata.keywords.push('merged')
+		a.images[gid].name = 'copy'
+	}
+	assert.deepEqual(b.images.json(), before)
+})

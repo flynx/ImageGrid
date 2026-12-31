@@ -75,7 +75,7 @@ function(base, ...others){
 			res.conflicts[i] = changes
 			delete base.data.deconfliction }
 		// merge images...
-		base.images.join(other.images, changes) }
+		base.images.join(other.images, changes, true) }
 	return res }
 
 

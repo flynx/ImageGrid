@@ -707,10 +707,14 @@ module.ImagesPrototype = {
 	// NOTE: this will join the other data into the current object in-place,
 	// 		use .clone() to preserve current data...
 	// Apply the incoming data's GID changes without rewriting the source.
-	join: function(other, replacements){
+	join: function(other, replacements, copy=false){
 		var that = this
 
 		other.forEach(function(gid, img){
+			// A merged view can change nested preview paths, tags and metadata.
+			// Plain imports may transfer ownership of the incoming image instead.
+			if(copy){
+				img = structuredClone(img) }
 			if(replacements && Object.hasOwn(replacements, gid)){
 				gid = replacements[gid]
 				img = {...img, id: gid} }
