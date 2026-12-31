@@ -104,3 +104,22 @@ test('a readable directory can still synchronize newly added and missing files',
 	assert.equal(ig.images[ig.data.order[0]].name, 'two')
 	assert.equal(await fs.readFile(root + '/two.jpg', 'utf8'), 'new')
 })
+
+test('repair drops broken references only, preserving live files and their marks', async t => {
+	const root = await tempDir(t)
+	const ig = await card(root)
+	ig.images = Images.fromArray([root + '/one.jpg', root + '/lost.jpg'], root)
+	ig.data = Data.fromArray(ig.images.keys())
+	const [live, lost] = ig.data.order
+	ig.data.tag(['marked', 'bookmark'], live)
+	await fs.writeFile(root + '/preview.jpg', 'preview')
+	ig.images[live].preview = {'400px':'preview.jpg', '800px':'.ImageGrid/800px/broken.jpg'}
+	ig.images[lost].preview = {'400px':'preview.jpg'}
+	assert.deepEqual(await ig.checkIndexPaths(), [live, lost])
+	assert.deepEqual(ig.images[live].preview, {'400px':'preview.jpg'})
+	assert.equal(ig.images[lost].path, undefined)
+	assert.deepEqual(ig.images[lost].preview, {'400px':'preview.jpg'})
+	assert.deepEqual(ig.data.getTags(live).sort(), ['bookmark','marked'])
+	assert.deepEqual(await ig.checkIndexPaths(), [])
+	assert.equal(await fs.readFile(root + '/one.jpg', 'utf8'), 'unchanged')
+})

@@ -483,6 +483,8 @@ async function(path, index_dir, from_date, logger){
 				// Read in parallel, apply in chronological order. A bad delta
 				// invalidates the entire result, including later deltas.
 				var names = index[keyword].slice().reverse()
+				if(/-diff\.json$/.test(names[0])){
+					throw new Error('Missing base snapshot for '+ names[0]) }
 				var parts = await Promise.all(names.map(loadJSON))
 				var base = parts[0]
 				logger && logger.emit('loaded', keyword, names[0])

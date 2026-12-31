@@ -54,37 +54,37 @@ var RecoverActions = actions.Actions({
 	// NOTE: this is done as a wrapper because we can't catch errors in
 	// 		parent actions at this point...
 	loadOrRecover: ['- Location/',
-		function(data){
-			var that = this
-			return new Promise(function(resolve, reject){
-				// this is the critical section, after this point we
-				// are doing the actual loading....
+		async function(data){
+			// A disk reload cannot restore unsaved edits. Snapshot only dirty
+			// sessions and only after the new index has passed file validation.
+			var snapshot = this.__recover !== false
+				&& this.config['recover-load-errors-to-previous-location']
+				&& this.changes && this.data && this.json('full')
+			try {
+				this.load(data)
+				return data
+			} catch(err){
+				var previous = this.__recover
+				this.clear()
+				if(!snapshot && !(previous && previous.path)){
+					delete this.__recover
+					throw err }
+
 				try {
-
-					that.load(data)
-
-					resolve(data)
-
-				// something bad happened, clear and handle it...
-				} catch(err){
-					that.clear()
-
-					console.error(err)
-
-					// recover to last location...
-					if(that.__recover){
-						that.recover()
-
-						reject('recovered')
-
-					// fail...
+					if(snapshot){
+						this.__recover = false
+						this.load(snapshot)
 					} else {
-						// clear the recovery data...
-						delete that.__recover
-
-						// fail...
-						//throw err
-						reject(err) } } }) }],
+						await this.recover() }
+				} catch(recovery){
+					throw new AggregateError([err, recovery],
+						'Index load and recovery failed: '+ (err.message || err)
+						+' / '+ (recovery.message || recovery))
+				} finally {
+					delete this.__recover }
+				// Preserve the existing failure signal for callers, but only
+				// after the previous session was actually restored.
+				throw 'recovered' } }],
 
 	// Recover from load error...
 	//
@@ -110,7 +110,7 @@ var RecoverActions = actions.Actions({
 			this.__recover = false
 
 			// do the loading...
-			this.location = l }],
+			return this.loadLocation(l) }],
 })
 
 module.Recovery = core.ImageGridFeatures.Feature({

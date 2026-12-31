@@ -233,3 +233,34 @@ test('a late background index cannot save a stale linked state over a foreground
 	assert.ok(ig.changes)
 	assert.deepEqual(await fs.readdir(dir), [])
 })
+
+test('orphan image deltas are not silently loaded as a complete index', async t => {
+	const dir = await tempDir(t)
+	await saveParts(dir + '/.ImageGrid', {[update]: '{"a":1}'})
+	await assert.rejects(file.loadIndex(dir), /Missing base snapshot.*images-diff\.json/)
+})
+
+test('a late load failure restores the dirty session, including unsaved tags', async t => {
+	const dir = await tempDir(t)
+	const ig = grid(dir)
+	const gid = ig.data.current
+	ig.data.tag('pending', gid)
+	const before = ig.data.json()
+	await assert.rejects(ig.loadOrRecover({data:{version:'3.1', ribbons:{}}}), err => err === 'recovered')
+	assert.deepEqual(ig.data.json(), before)
+	assert.equal(ig.location.path, dir)
+	assert.equal(ig.changes, true)
+})
+
+test('failed recovery preserves both errors and does not retry indefinitely', async t => {
+	const dir = await tempDir(t)
+	const ig = grid(dir)
+	ig.location.load = 'loadIndex'
+	ig.markChanged('none')
+	await assert.rejects(ig.loadOrRecover({data:{version:'3.1', ribbons:{}}}), err => {
+		assert.equal(err.errors?.length, 2)
+		assert.match(err.message, /No usable index/)
+		return true
+	})
+	assert.equal(ig.__recover, undefined)
+})

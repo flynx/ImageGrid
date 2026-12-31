@@ -259,14 +259,15 @@ async function findMissing(context, check_previews){
 		if(location.load == 'loadIndex'){
 			for(var root of location.loaded || [location.path]){
 				await checkDirectory(pathlib.join(root, context.config['index-dir'])) } } }
-	var missing = async function(path){
+	var missing = async function(path, preview=false){
 		try {
 			await fse.access(path, fse.constants.R_OK)
 			return false
 		} catch(err){
 			if(err.code != 'ENOENT'){
 				throw err }
-			await checkDirectory(pathlib.dirname(path))
+			if(!preview){
+				await checkDirectory(pathlib.dirname(path)) }
 			return true } }
 	await verify()
 	for(var i = 0; i < keys.length; i += 100){
@@ -280,7 +281,7 @@ async function findMissing(context, check_previews){
 			var previews = []
 			if(check_previews){
 				for(var size in image.preview || {}){
-					if(await missing(pathlib.resolve(root, image.preview[size]))){
+					if(await missing(pathlib.resolve(root, image.preview[size]), true)){
 						previews.push(size) } } }
 			if(original || previews.length){
 				return {gid, original, previews, root} } }))
@@ -3055,8 +3056,16 @@ var FileSystemWriterUIActions = actions.Actions({
 					{
 						cls: 'selected',
 						open: function(){
-							that.exportAs(settings)
-							dialog.close() },
+							if(dialog.exporting){
+								return }
+							dialog.exporting = true
+							Promise.resolve()
+								.then(function(){ return that.exportAs(settings) })
+								.then(function(){ dialog.close() }, function(err){
+									// saveIndexHere already reports its own failures.
+									if(mode != mode_aliases['save']){
+										window.alert('Could not export.\n'+ (err.message || err)) }
+									dialog.exporting = false }) },
 						buttons: [
 							['<i><small>Save preset</small></i>',
 								function(_, elem){
