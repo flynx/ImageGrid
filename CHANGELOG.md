@@ -10,6 +10,7 @@ This is a selection of changes from Git history. Dates follow the author date of
 
 These fixes follow the `v4.0.16a` review build. Use the commit in the ZIP’s `INFO` file to identify a build. The earlier tagged ZIPs lack the fixes below.
 
+- Restore a ribbon emptied by a vertical move next to its original neighbour. Redo returns the photo to its intended ribbon even after an import. [`c6253b5e`](https://github.com/wotori/ImageGrid/commit/c6253b5e3cba5ef83cadfc6a1f7040dbc11b8079)
 - Keep the expected card receipts across interactive prompts. Stop if an open shoot disappears or another shoot replaces it. [`0909c916`](https://github.com/wotori/ImageGrid/commit/0909c9161813e34793dbc5351be0e2bebdfd35cb)
 - Add imported frames to the active collection and ALL without replacing hidden edits. Protect every source index from Clean target. [`8e18a31c`](https://github.com/wotori/ImageGrid/commit/8e18a31cb05ae2855542f0e42f94210424cc8037)
 - Keep newly imported ribbons in place when undoing and replaying earlier horizontal moves. [`a437771c`](https://github.com/wotori/ImageGrid/commit/a437771cefced152df2376fd385438e7f71a66f1)
