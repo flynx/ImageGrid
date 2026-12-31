@@ -773,17 +773,31 @@ var FileSystemLoaderActions = actions.Actions({
 					var fresh = freshImages(that.images)
 					imgs.forEach((gid, img) => fresh.add(img))
 					var gids = fresh.images.keys()
-					var d = that.data
-					var r = d.getRibbon()
-					var pos = d.order.indexOf(d.current) + 1
-					d.order = d.order.slice(0, pos).concat(gids, d.order.slice(pos))
-					var n = d.newRibbon(r, direction)
-					d.ribbons[n] = gids.slice()
-					d.updateImagePositions()
+					// The collection and its parent have independent positions.
+					// Add only the new frames to each, keeping hidden edits intact.
+					var all = that.collection && that.collections?.$ALL
+					var views = new Set([that.data, ...(that.crop_stack || []),
+						all?.data, ...(all?.crop_stack || [])])
+					for(var d of views){
+						if(!d){ continue }
+						var r = d.getRibbon()
+						var pos = d.order.indexOf(d.current) + 1
+						d.order = d.order.slice(0, pos).concat(gids, d.order.slice(pos))
+						var n = d.newRibbon(r, direction)
+						d.ribbons[n] = gids.slice()
+						d.updateImagePositions() }
 					that.images.join(fresh.images)
-					// This view now spans folders. Never save it over one input.
+
+					// Detach Save without losing the collection name, lazy
+					// collection reader or any input directory's protection.
+					var loc = that.location
+					var roots = loc.ribbonSources || loc.loaded || [loc.path]
 					that.clearLoaction()
 					that.location.addedRibbon = true
+					that.location.ribbonSources = [...new Set([...roots, path].filter(Boolean))]
+					that.location.collectionSource = loc.collectionSource || {
+						path: loc.path, loaded: loc.loaded, from: loc.from }
+					if(loc.collection != null){ that.location.collection = loc.collection }
 					that.markChanged('all')
 					that.reload && that.reload(true)
 					logger && logger.emit('loaded', gids) }) }],
@@ -1845,7 +1859,7 @@ async function exportTo(context, path, clean, logger, write){
 				|| context.__index_revision !== revision){
 			throw new Error('The active archive changed during export. Please retry.') } }
 	var target = pathlib.resolve(source || '.', path)
-	var roots = context.location.loaded || [source]
+	var roots = context.location.ribbonSources || context.location.loaded || [source]
 	var realTarget = await physicalPath(target)
 	if(clean && (isInside(target, process.cwd())
 			|| await containsDirectory(realTarget, await physicalPath(process.cwd())))){

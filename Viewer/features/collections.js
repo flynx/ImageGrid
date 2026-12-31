@@ -2944,7 +2944,8 @@ var FileSystemCollectionActions = actions.Actions({
 			if(state.data){
 				return }
 
-			if((this.location.loaded || []).length > 1){
+			var source = this.location.collectionSource || this.location
+			if((source.loaded || []).length > 1){
 				return Promise.reject(new Error(
 					'Open a single source index to load collection "'+ title +'"')) }
 
@@ -2952,7 +2953,7 @@ var FileSystemCollectionActions = actions.Actions({
 			logger = logger || this.logger
 			logger = logger && logger.push('Load')
 
-			return Promise.all((this.location.loaded || [this.location.path])
+			return Promise.all((source.loaded || [source.path])
 				.map(function(path){
 					path = util.normalizePath([
 						path,
@@ -2961,7 +2962,7 @@ var FileSystemCollectionActions = actions.Actions({
 						state.path,
 					].join('/'))
 
-					return file.loadIndex(path, false, that.location.from, logger)
+					return file.loadIndex(path, false, source.from, logger)
 						.then(function(res){
 							if(that.collections?.[title] !== state){
 								throw new Error('Collection changed while loading: '+ title) }

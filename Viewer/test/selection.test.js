@@ -720,3 +720,73 @@ test('only adding a nonempty ribbon detaches the saved location and prompts befo
     await fresh.loadIndex(src)
     assert.equal(fresh.data.order.length,3)
 })
+
+const ribbonNames = ig => ig.data.ribbon_order.map(r =>
+    ig.data.getImages(r).map(id => ig.images[id].name))
+
+for(const side of ['above','below']){
+    test('a ribbon added '+side+' a collection keeps the unsaved main edit and lazy collections',async t=>{
+        const {ig,src}=await three(t)
+        const extra=path.dirname(src)+'/extra'
+        await jpeg(extra+'/04.jpg','green')
+        const [first,second,third]=ig.data.order
+        ig.crop([first,second])
+        ig.saveCollection('Series','current')
+        ig.uncrop()
+        ig.crop([third])
+        ig.saveCollection('Later','current')
+        ig.uncrop()
+        await ig.saveIndex()
+        await ig.loadIndex(src)
+        ig.shiftImageUp(third)
+        await ig.loadCollection('Series',true)
+        await ig.loadImagesAsRibbon(extra,side)
+        assert.equal(ig.collection,'Series')
+        assert.equal(ig.location.path,undefined)
+        const rows=side==='above' ? [['04'],['01','02']] : [['01','02'],['04']]
+        assert.deepEqual(ribbonNames(ig),rows)
+        await ig.loadCollection('$ALL',true)
+        assert.deepEqual(ribbonNames(ig).filter(r=>r[0]!=='04'),[['03'],['01','02']])
+        assert.equal(ig.data.order.length,4)
+        const out=path.dirname(src)+'/combined'
+        await ig.exportIndex({path:out})
+        const restored=grid()
+        await restored.loadIndex(out)
+        assert.deepEqual(ribbonNames(restored),ribbonNames(ig))
+        await ig.loadCollection('Later',true)
+        assert.deepEqual(ig.data.getImages(),[third])
+        await ig.loadCollection('Series',true)
+        assert.deepEqual(ribbonNames(ig),rows)
+        assert.equal(ig.location.path,undefined)
+    })
+}
+
+test('repeated imports preserve every source index even after uncropping',async t=>{
+    const {ig,src}=await three(t)
+    await ig.saveIndex()
+    await ig.loadIndex(src)
+    ig.crop([ig.current])
+    const roots=[src]
+    for(const n of ['04','05']){
+        const dir=path.dirname(src)+'/card '+n
+        roots.push(dir)
+        await jpeg(dir+'/'+n+'.jpg','blue')
+        const other=grid()
+        await other.loadImages(dir)
+        await other.saveIndex()
+        await ig.loadImagesAsRibbon(dir,'above')
+    }
+    ig.uncrop()
+    assert.equal(ig.data.getImages().length,5)
+    for(const root of roots){
+        const index=root+'/.ImageGrid'
+        const before=await fs.readdir(index)
+        for(const method of ['exportIndex','exportImages']){
+            await assert.rejects(ig[method]({path:index,'clean-target':true}),/source/)
+        }
+        assert.deepEqual(await fs.readdir(index),before)
+        const read=grid()
+        await read.loadIndex(root)
+        assert.equal(read.data.order.length,root===src ? 3 : 1)
+    }
+})
