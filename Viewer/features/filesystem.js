@@ -666,7 +666,7 @@ var FileSystemLoaderActions = actions.Actions({
 					// join images...
 					that.images.join(imgs)
 
-					that.reload(true) }) }],
+					that.reload && that.reload(true) }) }],
 
 	// XXX revise logger...
 	// XXX revise alignment...
@@ -775,7 +775,7 @@ var FileSystemLoaderActions = actions.Actions({
 					that.data = index.data
 					that.data.current = cur
 
-					that.reload()
+					that.reload && that.reload()
 
 					// XXX report that we are done...
 					logger && logger.emit('loaded', imgs)
@@ -1045,11 +1045,9 @@ module.FileSystemLoader = core.ImageGridFeatures.Feature({
 				var that = this
 				res.then(
 					function(gids){
-						gids.length > 0
-							&& that
-								.markChanged('data')
-								.markChanged('images') 
-								.reload(true) },
+						if(gids.length > 0){
+							that.markChanged('data').markChanged('images')
+							that.reload && that.reload(true) } },
 					function(){}) }],
 	],
 })
@@ -1412,6 +1410,8 @@ module.FileSystemSaveHistory = core.ImageGridFeatures.Feature({
 
 				var current = comments && comments.current
 				res.then(function(index){
+					if(index.stale){
+						return }
 					if(current && comments.current == current){
 						comments[index.date] = current
 						delete comments.current }
@@ -2109,6 +2109,8 @@ var FileSystemWriterActions = actions.Actions({
 			// 		after we have loaded something else...
 			var location = this.location
 			var index = this.prepareIndexForWrite()
+			var revision = this.__index_revision
+			var token = this.__save_token = {}
 
 			var full_path = path +'/'+ this.config['index-dir']
 
@@ -2128,10 +2130,17 @@ var FileSystemWriterActions = actions.Actions({
 						&& child_process
 							.spawn('attrib', ['+h', full_path]) })
 				.then(function(){
-					location.load = 'loadIndex'
-					location.from = index.date
+					// An older completion must not mark later edits as saved,
+					// or move a different session back to this save date.
+					if(that.location !== location || that.__save_token !== token
+							|| that.__index_revision !== revision){
+						index.stale = true
+					} else {
+						location.load = 'loadIndex'
+						location.from = index.date
+						location.loaded = location.loaded || [path] }
 					index.path = path
-					index.load = location.load
+					index.load = 'loadIndex'
 					return index }) }],
 
 	// XXX add name conflict resolution strategies (pattern)...
@@ -2404,11 +2413,12 @@ module.FileSystemWriter = core.ImageGridFeatures.Feature({
 
 	isApplicable: function(){ return this.runtime.node },
 
-	// monitor changes...
-	// XXX should we use .load(..) to trigger changes instead of .loadURLs(..)???
-	// 		...the motivation is that .crop(..) may also trigger loads...
-	// 		....needs more thought...
+	// Track edits even when .changes is already true or the same tag
+	// is edited again while writing its previous value.
 	handlers: [
+		['markChanged',
+			function(){
+				this.__index_revision = (this.__index_revision || 0) + 1 }],
 		// clear changes...
 		// XXX currently if no args are passed then nothing is 
 		// 		done here, this might change...
@@ -2419,8 +2429,9 @@ module.FileSystemWriter = core.ImageGridFeatures.Feature({
 				if(!path || path == this.location.path){
 					//this.markChanged('none')
 					var that = this
-					res.then(function(){
-						// XXX should be done for all things that save...
+					res.then(function(index){
+						if(index.stale){
+							return }
 						that.saved && that.saved()
 						that.markChanged('none') }, function(){}) } }],
 	],

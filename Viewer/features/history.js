@@ -517,6 +517,8 @@ module.URLHistoryFSWriter = core.ImageGridFeatures.Feature({
 			function(res){ 
 				var that = this
 				res.then(function(l){
+					if(l.stale){
+						return }
 					// push saved to top...
 					if(that.config['url-history-push-to-top-on-save']){
 						that.pushURLToHistory(l.path, l.load)

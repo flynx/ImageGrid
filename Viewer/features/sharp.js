@@ -975,6 +975,10 @@ var SharpActions = actions.Actions({
 			saving the changes correctly and allow the user to leave the index...
 		`,
 		function(options={}){
+			var owner = this
+			var location = this.location
+			var revision = this.__index_revision
+			var token = this.__save_token
 			var context = 
 				options.linked === false ? 
 					this 
@@ -995,6 +999,14 @@ var SharpActions = actions.Actions({
 					&& context.makePreviews(),
 			// save...
 			]).then(function(){
+				if(owner.location !== location){
+					return }
+				if(context !== owner && (owner.__index_revision !== revision
+						|| owner.__save_token !== token)){
+					// The linked snapshot predates a foreground edit or save.
+					// Leave its shared preview updates dirty for the next save.
+					owner.markChanged('images')
+					return }
 				return context.saveIndex() }) }],
 })
 
@@ -1024,7 +1036,13 @@ module.Sharp = core.ImageGridFeatures.Feature({
 		[['loadIndex',
 				'loadImages', 
 				'loadNewImages'],
-			'cacheMetadata: "all"'],
+			function(res){
+				var that = this
+				// Post-handlers run even when a load failed. Preserve the
+				// original read error and do not touch the previous session.
+				res.then(function(){
+					return that.images && that.cacheMetadata('all')
+				}, function(){}).catch(function(err){ console.error(err) }) }],
 
 		// set orientation if not defined...
 		// NOTE: progress on this is not shown so as to avoid spamming 

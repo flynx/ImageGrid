@@ -173,3 +173,63 @@ test('an explicit duplicate timestamp never overwrites an earlier save', async t
 	await assert.rejects(file.writeIndex({images:{a:2}}, dir, date), {code:'EEXIST'})
 	assert.deepEqual((await file.loadIndex(dir, false))[dir].images, {a:1})
 })
+
+test('editing the same section again during a save leaves the later edit dirty', async t => {
+	const dir = await tempDir(t)
+	const ig = grid(dir)
+	const gid = ig.data.current
+	ig.data.tag('first', gid)
+	const saving = ig.saveIndex()
+	ig.data.tag('second', gid)
+	ig.markChanged('tags')
+	assert.equal((await saving).stale, true)
+	assert.ok(ig.changes)
+	assert.equal((await file.loadIndex(dir))[dir].tags.tags.second, undefined)
+	await ig.saveIndex()
+	assert.equal(ig.changes, false)
+	assert.deepEqual((await file.loadIndex(dir))[dir].tags.tags.second, [gid])
+})
+
+test('out-of-order saves in the same millisecond preserve history and latest content', async t => {
+	const dir = await tempDir(t)
+	const ig = grid(dir)
+	const original = file.writeIndex
+	const gate = Promise.withResolvers()
+	const clock = Date.now()
+	t.mock.method(Date, 'now', () => clock)
+	let first = true
+	t.mock.method(file, 'writeIndex', async (...args) => {
+		if(first){
+			first = false
+			await gate.promise
+		}
+		return original(...args)
+	})
+	const earlier = ig.saveIndex()
+	ig.data.tag('later', ig.data.current)
+	ig.markChanged('tags')
+	const latest = await ig.saveIndex()
+	gate.resolve()
+	const old = await earlier
+	assert.ok(old.date < latest.date)
+	assert.equal(ig.location.from, latest.date)
+	assert.equal(ig.changes, false)
+	assert.deepEqual((await file.loadIndex(dir))[dir].tags.tags.later, [ig.data.current])
+	assert.equal((await file.loadIndex(dir, null, old.date))[dir].tags.tags.later, undefined)
+})
+
+test('a late background index cannot save a stale linked state over a foreground edit', async t => {
+	const dir = await tempDir(t)
+	const ig = grid(dir)
+	const context = ig.link()
+	const gate = Promise.withResolvers()
+	context.makePreviews = () => gate.promise
+	context.saveIndex = () => assert.fail('obsolete background save')
+	const make = load('features/sharp').Sharp.actions.makeIndex.func
+	const task = make.call(ig, {metadata: false})
+	ig.markChanged('tags')
+	gate.resolve()
+	await task
+	assert.ok(ig.changes)
+	assert.deepEqual(await fs.readdir(dir), [])
+})
