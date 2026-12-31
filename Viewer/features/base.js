@@ -887,6 +887,25 @@ var undoVerticalShift = {
 }
 
 
+// Record a stable ribbon ID, even when called with a numeric position.
+var shiftRibbonBy = function(offset, inverse){
+	return [{
+		mode: offset < 0 ? 'prevRibbon' : 'nextRibbon',
+		undoable: function(entry){
+			if(entry.ribbon != null){
+				return true }
+			entry.ribbon = this.data.getRibbon(entry.args[0])
+			return entry.ribbon != null && this.data.getRibbon(entry.ribbon, offset) != null },
+		undo: function(entry){
+			this[inverse](entry.ribbon) },
+	}, function(target){
+		var ribbon = this.data.getRibbon(target)
+		if(ribbon != null && this.data.getRibbon(ribbon, offset) != null){
+			this.data.shiftRibbon(ribbon, offset, 'offset')
+			this.markChanged('data')
+			this.focusImage() } }] }
+
+
 // A repeated edge shortcut must neither advance focus nor consume undo.
 var shiftToEdge = function(edge){
 	function canMove(data, target){
@@ -933,14 +952,21 @@ actions.Actions({
 	// NOTE: for all of these, current/ribbon image is a default...
 
 	setBaseRibbon: ['Edit|Ribbon/Set base ribbon', {
-		journal: true,
-		getUndoState: function(state){ 
-			state.base = this.base },
-		undo: function(state){ 
-			this.setBaseRibbon(state.base) },
-		mode: function(target){ 
-			return this.current_ribbon == this.base && 'disabled' }},
-		function(target){ this.data.setBase(target) }],
+		undoable: function(entry){
+			if(entry.base != null){
+				return true }
+			entry.base = this.base
+			var ribbon = this.data.getRibbon(entry.args[0])
+			return ribbon != null && ribbon != entry.base },
+		undo: function(entry){
+			this.setBaseRibbon(entry.base) },
+		mode: function(target){
+			return this.data.getRibbon(target) == this.base && 'disabled' }},
+		function(target){
+			var ribbon = this.data.getRibbon(target)
+			if(ribbon != null && ribbon != this.base){
+				this.data.setBase(ribbon)
+				this.markChanged('data') } }],
 
 	getNextFocused: ['- Image/',
 		function(target='current', set_direction=true){
@@ -1054,30 +1080,20 @@ actions.Actions({
 			function(){}],
 		//*/
 
-	shiftRibbonUp: ['Ribbon|Edit|Sort/Shift ribbon up', {
-		undo: undoShift('shiftRibbonDown'),
-		mode: 'prevRibbon'}, 
-		function(target){ 
-			this.data.shiftRibbonUp(target) 
-			// XXX is this the right way to go/???
-			this.focusImage() }],
-	shiftRibbonDown: ['Ribbon|Edit|Sort/Shift ribbon down', {
-		undo: undoShift('shiftRibbonUp'),
-		mode: 'nextRibbon'}, 
-		function(target){ 
-			this.data.shiftRibbonDown(target)
-			// XXX is this the right way to go/???
-			this.focusImage() }],
+	shiftRibbonUp: ['Ribbon|Edit|Sort/Shift ribbon up',
+		...shiftRibbonBy(-1, 'shiftRibbonDown')],
+	shiftRibbonDown: ['Ribbon|Edit|Sort/Shift ribbon down',
+		...shiftRibbonBy(1, 'shiftRibbonUp')],
 
 	// these operate on the current image...
 	travelImageUp: ['Edit|Image/Travel with the current image up (Shift up and keep focus)',
-		{undo: undoShift('travelImageDown')},
+		undoVerticalShift,
 		function(target){
 			target = target || this.current
 			this.shiftImageUp(target)
 			this.focusImage(target) }],
 	travelImageDown: ['Edit|Image/Travel with the current image down (Shift down and keep focus)',
-		{undo: undoShift('travelImageUp')},
+		undoVerticalShift,
 		function(target){
 			target = target || this.current
 			this.shiftImageDown(target)
@@ -1286,13 +1302,8 @@ core.ImageGridFeatures.Feature({
 		[[
 			//'load',
 
-			'setBaseRibbon',
-
 			// NOTE: this takes care of the shiftImage* actions...
 			'shiftImage',
-
-			'shiftRibbonUp',
-			'shiftRibbonDown',
 
 			'reverseImages',
 			'reverseRibbons',

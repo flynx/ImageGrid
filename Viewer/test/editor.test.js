@@ -197,3 +197,56 @@ test('edge shortcuts on a single ribbon leave redo available', () => {
 	ig.redo()
 	assert.deepEqual(ribbons(ig), [['c'], ['a', 'b', 'd', 'e']])
 })
+
+for(const [action, end] of [['shiftRibbonUp', 'a'], ['shiftRibbonDown', 'e']]){
+	test(action + ' ignores the boundary and undoes by ribbon ID', () => {
+		const ig = threeRibbons()
+		ig.focusImage(end)
+		ig.markChanged('none')
+		const before = state(ig)
+		ig[action]()
+		assert.equal(ig.changes, false)
+		assert.equal(ig.journal?.length || 0, 0)
+		ig.undo()
+		assert.deepEqual(state(ig), before)
+		ig[action](1)
+		const after = state(ig)
+		assert.notDeepEqual(after.ribbons, before.ribbons)
+		ig.undo()
+		assert.deepEqual(state(ig), before)
+		ig.redo()
+		assert.deepEqual(state(ig), after)
+	})
+}
+
+test('changing the base ribbon captures the previous base before the edit', () => {
+	const ig = threeRibbons()
+	const before = state(ig)
+	ig.setBaseRibbon('a')
+	assert.equal(ig.base, ig.data.getRibbon('a'))
+	ig.setBaseRibbon('a')
+	assert.equal(ig.journal.length, 1)
+	ig.undo()
+	assert.deepEqual(state(ig), before)
+	ig.redo()
+	assert.equal(ig.base, ig.data.getRibbon('a'))
+})
+
+for(const action of ['travelImageUp', 'travelImageDown']){
+	test(action + ' restores a removed middle ribbon and its base identity', () => {
+		const ig = threeRibbons()
+		ig.data.shiftImageUp('b')
+		ig.data.shiftImageDown('d')
+		const before = state(ig)
+		const base = ig.base
+		ig[action]()
+		const after = state(ig)
+		assert.equal(after.ribbons.length, 2)
+		assert.equal(after.current, 'c')
+		ig.undo()
+		assert.deepEqual(state(ig), before)
+		assert.equal(ig.base, base)
+		ig.redo()
+		assert.deepEqual(state(ig), after)
+	})
+}
