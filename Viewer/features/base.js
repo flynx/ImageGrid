@@ -834,13 +834,13 @@ core.ImageGridFeatures.Feature({
 // Keep the affected image IDs and the ribbon layout, not a copy of the index.
 // A crop has its own ribbon positions. Its journal must never replay
 // those positions on the parent view, even if the image IDs match.
-var shiftViews = new WeakMap()
+var editViews = new WeakMap()
 var undoVerticalShift = {
 	nestedUndo: 'drop',
 	undoable: function(entry){
 		// The journal calls this again when undoing the action.
 		if(entry.sources){
-			return shiftViews.get(entry)?.deref() === this.data }
+			return editViews.get(entry)?.deref() === this.data }
 		var data = this.data
 		var sources = new Map()
 		for(var gid of data.normalizeGIDs(entry.args[0] ?? entry.current)){
@@ -850,7 +850,7 @@ var undoVerticalShift = {
 			if(!sources.has(ribbon)){
 				sources.set(ribbon, []) }
 			sources.get(ribbon).push(gid) }
-		shiftViews.set(entry, new WeakRef(data))
+		editViews.set(entry, new WeakRef(data))
 		entry.sources = [...sources]
 		entry.ribbons = data.ribbon_order.slice()
 		entry.base = data.base
@@ -1555,7 +1555,9 @@ module.CropActions = actions.Actions({
 		NOTE: this is an in-place operation, to make a crop in a new 
 			instance use .clone().crop(..)
 		`,
-		{undo: 'uncrop'},
+		{undo: 'uncrop',
+			getUndoState: function(entry){
+				editViews.set(entry, new WeakRef(this.data)) }},
 		function(list, flatten){ 
 			list = list || this.data.getImages()
 			// gid list attr...
@@ -1600,13 +1602,13 @@ module.CropActions = actions.Actions({
 			} else {
 				this.data = this.crop_stack.splice(-level, this.crop_stack.length)[0] }
 
-			// Drop moves from discarded views on both stacks. Otherwise
+			// Drop closed crops and their moves from both stacks. Otherwise
 			// Redo can replay a crop's move against the parent sequence.
 			var discarded = new Set(views.slice(this.crop_stack.length + 1))
 			for(var key of ['journal', 'rjournal']){
 				if(this[key]?.length){
 					this[key] = this[key].filter(entry =>
-						!discarded.has(shiftViews.get(entry)?.deref())) } }
+						!discarded.has(editViews.get(entry)?.deref())) } }
 
 			// by default set the current from the crop...
 			!restore_current
