@@ -28,16 +28,53 @@ function fingerprint(root){
 	return hash.digest('hex')
 }
 
-function transfer([src, method, multi, title, resume]){
+// All cards in an open shoot share its first date, including later
+// invocations of --multi --last and retries after midnight.
+const marker = '.ig-multi-open'
+function openShoot(cwd, suffix){
+	const candidates = fs.readdirSync(cwd,{withFileTypes:true})
+		.filter(e => e.isDirectory() && /^- \d{8}/.test(e.name)
+			&& e.name.slice(10) === suffix && exists(path.join(cwd,e.name,marker)))
+	if(candidates.length > 1){ throw Error('Multiple unfinished shoots with this title') }
+	return candidates.length ? path.join(cwd,candidates[0].name) : null
+}
+
+function finish(shoot){
+	const parent = fs.realpathSync(shoot)
+	if(path.dirname(parent) !== fs.realpathSync('.') ||
+			!/^- \d{8}(?: - .*)?$/.test(path.basename(parent)) ||
+			fs.readdirSync(parent).some(n => n.startsWith('.ig-pending-'))){
+		throw Error('Cannot finish this card transfer') }
+	fs.rmdirSync(path.join(parent,marker))
+}
+
+function transfer([src, method, multi, title, resume, session]){
 	src = fs.realpathSync(src)
 	const cwd = fs.realpathSync('.')
 	if(cwd === src || cwd.startsWith(src+path.sep) || src === path.parse(src).root){
 		throw Error('The archive cannot be inside the card') }
 	if(/[\\/\r\n]/.test(title)){ throw Error('Invalid shoot title') }
 	const day = new Date()
-	const date = [day.getFullYear(),day.getMonth()+1,day.getDate()].map(n=>String(n).padStart(2,'0')).join('')
+	let date = [day.getFullYear(),day.getMonth()+1,day.getDate()].map(n=>String(n).padStart(2,'0')).join('')
 	const suffix = title ? ' - '+title : ''
-	let parent = multi ? path.join(cwd,'- '+date+suffix) : cwd
+	let parent = cwd
+	if(multi){
+		const open = openShoot(cwd,suffix)
+		parent = resume ? path.dirname(fs.realpathSync(resume))
+			: open || path.join(cwd,'- '+date+suffix)
+		if(path.dirname(parent) !== cwd || !/^- \d{8}/.test(path.basename(parent))
+				|| path.basename(parent).slice(10) !== suffix
+				|| (session && session !== parent) || (open && open !== parent)){
+			throw Error('Card does not belong to this shoot') }
+		if(src === parent || (resume && !path.basename(fs.realpathSync(resume)).startsWith('.ig-pending-'))){
+			throw Error('Invalid card or pending transfer') }
+		date = path.basename(parent).slice(2,10)
+		if(!exists(parent)){ fs.mkdirSync(parent) }
+		if(!exists(parent).isDirectory()){ throw Error('Invalid shoot directory: '+parent) }
+		// Record the open session before reading even the first source file.
+		const pending = path.join(parent,marker)
+		if(!exists(pending)){ fs.mkdirSync(pending) }
+		if(!exists(pending).isDirectory()){ throw Error('Invalid shoot marker: '+pending) } }
 	const prefix = (multi ? '' : '- ')+date+'.'
 	const hash = fingerprint(src)
 	let target, staging
@@ -76,13 +113,18 @@ function transfer([src, method, multi, title, resume]){
 			throw Error('Destination exists: '+target) }
 	} else {
 		console.error('Pending transfer:', staging)
-		if(!exists(copy)){ fs.mkdirSync(copy) }
-		if(!exists(copy).isDirectory()){ throw Error('Invalid staging directory') }
-		// A retry must never modify a file outside the private staging tree.
-		for(const entry of fs.readdirSync(copy,{recursive:true,withFileTypes:true})){
-			if(entry.isDirectory()){ continue }
-			if(!entry.isFile() || fs.lstatSync(path.join(entry.parentPath,entry.name)).nlink !== 1){
-				throw Error('Unexpected entry in staging directory: '+entry.name) } }
+		if(exists(copy)){
+			if(!exists(copy).isDirectory()){ throw Error('Invalid staging directory') }
+			// A retry must never modify a file outside the private staging tree.
+			for(const entry of fs.readdirSync(copy,{recursive:true,withFileTypes:true})){
+				if(entry.isDirectory()){ continue }
+				if(!entry.isFile() || fs.lstatSync(path.join(entry.parentPath,entry.name)).nlink !== 1){
+					throw Error('Unexpected entry in staging directory: '+entry.name) } }
+			// Interrupted rsync may leave unrelated partial files. Preserve
+			// the failed attempt in the receipt and verify a clean tree.
+			const previous = fs.mkdtempSync(path.join(staging,'.previous-'))
+			fs.renameSync(copy,path.join(previous,'card')) }
+		fs.mkdirSync(copy)
 		const args = method === 'cp' ? ['-Rp',src+'/.',copy] : ['-art','--checksum',src+'/',copy+'/']
 		execFileSync(method,args,{stdio:['ignore',2,2]})
 		if(fingerprint(copy) !== hash || fingerprint(src) !== hash){
@@ -93,5 +135,8 @@ function transfer([src, method, multi, title, resume]){
 	fs.renameSync(staging,completed)
 	console.log(multi ? parent : target)
 }
-try { transfer(process.argv.slice(2)) }
+try {
+	if(process.argv[2] === '--finish'){ finish(process.argv[3]) }
+	else { transfer(process.argv.slice(2)) }
+}
 catch(err){ console.error(err.message); process.exitCode = 1 }

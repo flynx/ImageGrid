@@ -23,6 +23,19 @@ function digest(data){
 	return createHash('sha256').update(data).digest('hex')
 }
 
+// RAW files can be large. Hash in fixed-size chunks.
+function fileDigest(file){
+	const hash = createHash('sha256')
+	const buf = Buffer.allocUnsafe(1024*1024)
+	const fd = fs.openSync(file,'r')
+	try {
+		let n
+		while((n = fs.readSync(fd,buf,0,buf.length,null)) > 0){
+			hash.update(buf.subarray(0,n)) }
+	} finally { fs.closeSync(fd) }
+	return hash.digest('hex')
+}
+
 function readLog(log){
 	const entry = exists(log)
 	if(entry && (!entry.isFile() || entry.nlink !== 1)){
@@ -67,6 +80,7 @@ function extract(root, src, low){
 	const base = parent === root ? root : path.dirname(parent)
 	const metadata = directory(path.join(base,'metadata'))
 	const output = directory(path.join(base,low ? high : preview))
+	const input = fileDigest(src)
 	const stem = path.parse(src).name
 	const source = path.relative(root,src)
 	for(let i=0;;i++){
@@ -78,13 +92,14 @@ function extract(root, src, low){
 			if(!record.isFile()){ continue }
 			const [info] = JSON.parse(fs.readFileSync(json,'utf8'))
 			if(info.SourceFile !== source){ continue }
-			if(exists(jpg)?.isFile() && exists(jpg).size){ return }
+			if(info.ImageGridSourceSHA256 && info.ImageGridSourceSHA256 !== input){
+				throw Error('RAW source changed. Preserve the old metadata and preview before reimporting '+src) }
+			if(info.ImageGridPreviewSHA256 && exists(jpg)?.isFile()){
+				if(fileDigest(jpg) !== info.ImageGridPreviewSHA256){
+					throw Error('Extracted preview changed: '+jpg) }
+				return }
 		} else if(exists(jpg) || (low && exists(path.join(base,preview,name+'.jpg')))){
 			continue }
-		if(!record){
-			const info = JSON.parse(tool('exiftool',['-j','-G',src]))
-			info[0].SourceFile = source
-			fs.writeFileSync(json,JSON.stringify(info,null,2)+'\n',{flag:'wx'}) }
 		let bytes = tool('exiftool',['-b','-JpgFromRaw',src])
 		if(!bytes.length){ bytes = tool('exiftool',['-b','-PreviewImage',src]) }
 		if(!bytes.length){ throw Error('No embedded JPEG preview in '+src) }
@@ -94,6 +109,18 @@ function extract(root, src, low){
 			const image = path.join(tmp,'image.jpg')
 			fs.writeFileSync(image,bytes,{flag:'wx'})
 			tool('exiftool',['-overwrite_original','-tagsFromFile',src,'-all:all','-xmp',image])
+			const hash = fileDigest(image)
+			if(!record){
+				const info = JSON.parse(tool('exiftool',['-j','-G',src]))
+				Object.assign(info[0],{SourceFile:source, ImageGridSourceSHA256:input,
+					ImageGridPreviewSHA256:hash})
+				if(fileDigest(src) !== input){ throw Error('RAW source changed during extraction: '+src) }
+				fs.writeFileSync(json,JSON.stringify(info,null,2)+'\n',{flag:'wx'})
+			} else if(exists(jpg)){
+				// Check legacy pairs against a new extraction before reuse.
+				if(!exists(jpg).isFile() || fileDigest(jpg) !== hash){
+					throw Error('Existing preview differs from RAW source: '+jpg) }
+				return }
 			fs.copyFileSync(image,jpg,fs.constants.COPYFILE_EXCL)
 			const time = fs.statSync(src).mtime
 			fs.utimesSync(jpg,time,time)
@@ -132,6 +159,8 @@ function resizeAll(folder){
 }
 
 function checkTransfers(dir){
+	if(exists(path.join(dir,'.ig-multi-open'))){
+		throw Error('Unfinished multi-card shoot. Complete sync-flash.sh --multi --last: '+dir) }
 	for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
 		const file = path.join(dir,entry.name)
 		if(entry.name.startsWith('.ig-pending-')){

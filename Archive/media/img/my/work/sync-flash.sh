@@ -63,7 +63,7 @@ while true; do
 		done
 	fi
 	[[ -d $src ]] || { echo "Card directory not found: $drive" >&2; exit 1; }
-	shoot=$(node "$here/transfer.cjs" "$src" "$copy" "$multi" "$title" "$resume")
+	shoot=$(node "$here/transfer.cjs" "$src" "$copy" "$multi" "$title" "$resume" "$shoot")
 	echo "Verified card in $shoot"
 	resume=
 	if [[ ! $multi || $last ]]; then break; fi
@@ -73,6 +73,7 @@ while true; do
 	drive=
 done
 
+if [[ $multi ]]; then node "$here/transfer.cjs" --finish "$shoot"; fi
 args=()
 if [[ $multi || $last ]]; then args+=(-c); fi
 "$here/process-archive.sh" "${args[@]}" "$shoot"

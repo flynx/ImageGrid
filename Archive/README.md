@@ -84,7 +84,16 @@ empty directories, hidden files and file bytes before and after the copy.
 Links and special files stop import. A failed transfer stops processing.
 Keep the card unchanged and repeat the same command with
 `--resume "/path/to/.ig-pending-..."` before the drive argument.
-The first card is left in place. Completed transfers have a hidden
+The first card is left in place. Each retry starts with an empty copy
+directory. Earlier attempts stay under `.previous-*` in the transfer
+receipt, so allow space for another full copy.
+
+An open multi-card shoot has a hidden `.ig-multi-open` directory. The same
+title continues that shoot across midnight. Use a distinct title for
+a different shoot. If reading a card failed before a pending directory
+existed, retry the same command without `--resume`. Direct processing is
+blocked until the last transfer succeeds or the interactive session ends.
+Completed transfers have a hidden
 `.ig-verified-*` record. After a later indexing failure, retry
 `process-archive.sh` on the existing shoot instead of copying again.
 Compression is enabled where supported unless `--no-compress` is set.
@@ -112,6 +121,10 @@ beside it. Keep this log with the archive. Existing previews and legacy
 Low-resolution previews use a separate `.imagegrid-resizes.jsonl` log.
 A size conversion reuses a previous output only if both file hashes match.
 An old preview without a record keeps its name and a new copy gets a suffix.
+New extraction metadata records SHA-256 for the RAW and the extracted
+JPEG. A mismatch stops indexing. Check the original and preserve the
+existing preview and metadata before reimporting into a fresh directory.
+Legacy pairs without hashes are checked against a temporary extraction.
 Direct processing stops before indexing when a card transfer is pending.
 Run one writer per shoot. A missing embedded JPEG reports the source and
 stops indexing. Supply the missing preview or investigate the RAW before

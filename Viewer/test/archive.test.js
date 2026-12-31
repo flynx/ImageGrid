@@ -116,8 +116,10 @@ test('resume finishes an interrupted receipt without recopying a published card'
 	fs.renameSync(file(shoot+'/'+record),pending)
 	write('bin/cp','#!/bin/sh\nexit 55\n')
 	assert.equal(sync('--resume',pending).status,0)
-	assert.equal(files().length,2)
-	assert.ok(files().includes(record))
+	const card = files().find(n=>/^\d{8}\.001$/.test(n))
+	assert.ok(card)
+	assert.deepEqual(files().sort(),['.ig-multi-open',record,card].sort())
+	assert.equal(fs.readFileSync(file(shoot+'/'+card+'/one.jpg'),'utf8'),'one')
 })
 
 test('resume refuses a hard link to an existing photo', unix, t => {

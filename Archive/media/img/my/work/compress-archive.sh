@@ -28,7 +28,7 @@ if [[ $mode == fs ]]; then
 else
 	command=("$mode" -k)
 fi
-find . -type d -name '.ig-pending-*' -prune -o -type f -name "*.$ext" -print0 |
+find . -type d \( -name '.ig-pending-*' -o -name '.ig-verified-*' \) -prune -o -type f -name "*.$ext" -print0 |
 	while IFS= read -r -d '' file; do
 		"${command[@]}" "$file" </dev/null
 	done
