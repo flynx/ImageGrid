@@ -70,6 +70,20 @@ async function test(){
 				ig.data.getTags(selected).includes('pick'), sizes]
 		}, home)
 		assert.deepEqual(result, [3, 2, true, true, [[160, 120], [160, 120], [160, 120]]])
+		// Exercise the real system clipboard on disposable hosted runners only.
+		// A local smoke run must leave the photographer's clipboard untouched.
+		if(process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted'){
+			await app.browserWindow(page).then(win => win.evaluate(w => w.focus()))
+			const expected = await page.evaluate(async () => {
+				const path = requirejs('path')
+				ig.images[ig.current].orientation = 90
+				const original = ig.images.getBestPreview(ig.current, undefined, true).url
+				await ig.copy()
+				return path.normalize(original) })
+			const copied = await app.evaluate(({clipboard}) =>
+				[clipboard.readText(), clipboard.readImage().getSize()])
+			assert.deepEqual(copied, [expected, {width:240, height:320}])
+			console.log('Copied the rotated photo and its path') }
 		console.log('Desktop package verified on', process.platform, process.arch)
 	} finally {
 		await app?.close()
