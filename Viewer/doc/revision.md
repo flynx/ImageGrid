@@ -74,9 +74,28 @@ A review of the reference tree counted 46 `BUG` and six `ASAP` lines among 2,657
 
 The desktop renderer still has Node access and context isolation is off. Open trusted local material only. [The main process](../e.js) now checks the requesting window and main frame for window controls and the discard confirmation. The latter is a small example of a fixed operation whose text and buttons belong to the main process. It passes a boolean back and accepts no command or file path.
 
-A future isolation change needs a preload boundary for directory selection, index reads and writes, image decoding, file reveal and the configured [external editor](../features/external-editor.js). Prefer a separate method per operation, selected directory handles, explicit argument validation and sender checks. Keep process execution in the main process and avoid passing shell command strings across the boundary. Test the loaders, worker, CLI and saved profiles before changing the defaults.
+| Operation today | Boundary to test before enabling isolation |
+| --- | --- |
+| [Window controls, splash and developer tools](../e.js) use main-process listeners. | Keep one method per operation. Reject other windows and child frames. [Window tests](../test/desktop.test.js) cover the sender checks and stale splash callbacks. |
+| [Drop](../features/ui-drag-n-drop.js) resolves local files in the renderer. [Reveal and copy](../features/app.js) use the shell and clipboard. | Resolve a dropped file in preload and return a handle. Reveal the associated file by handle. Keep clipboard writes tied to a user action. |
+| [Index reads and writes](../imagegrid/file.js) use Node filesystem access. | Scope a session to a selected directory. Expose history, load and save separately. Preserve staging, dated reads, retry and offline-drive errors. |
+| [Resize and preview](../features/sharp.js) load a native module. | Give a worker the selected source and output handles, with explicit size and orientation options. Verify the resulting pixels and error propagation. |
+| [External editors](../features/external-editor.js) interpolate a path into a configured shell command. | Use an approved editor and an argument array in the main process. Review existing command templates before changing profile compatibility. |
 
-[Collections](../features/collections.js) already save a selection or crop. [Named orders](../features/sort.js) already preserve alternative sequences. A useful next experiment is a read-only review session for a client. The existing `imagegrid-ui-preview` feature set would need a way to browse, crop and keep temporary picks without writing to the archive. Before adding more controls, agree on whether picks should be exportable. Persistent keyboard layouts, directory trees as ribbons and metadata field ordering can be evaluated independently.
+The discard dialog is the first small operation to exercise. A future preload can expose that one boolean decision via `contextBridge`. Keep the general Node and IPC APIs private. Retest the loaders, workers, CLI and saved profiles before changing the defaults.
+
+### Which features would help an editor?
+
+| Workflow | Available today | Gap and suggested check |
+| --- | --- | --- |
+| Return to three picks from a shoot | [Save a collection](../features/collections.js) from the current view, a crop or the base. | Reuse that action. A saved shortlist should reopen with its original three frames even when the main sequence changes. |
+| Compare two sequences of the same picks | [Named orders](../features/sort.js) store image IDs. Loading an order skips removed frames and appends new ones. | Make the existing actions easier to find. Test switching between print and web sequences after adding one frame. |
+| Hand a laptop to a client | [The preview feature set](../features/meta.js) disables editing and collections. Cropping and temporary marks need their own policy. | Let the client browse, narrow the selection and mark picks. Check the archive is byte-identical after closing the session. |
+| Keep a left-handed keyboard layout | [Bindings](../features/keyboard.js) can be edited and reset within a session. | Decide how to store per-profile overrides. A restart should preserve the custom keys and still pick up new defaults. |
+| Compare cards by folder | [File drop](../features/ui-drag-n-drop.js) loads an ordered list of photos. | Define how nested folders and empty directories map to ribbons. Test two cards with duplicate filenames and a stable order on reopen. |
+| Compare camera settings | [Metadata](../features/metadata.js) already uses `metadata-field-order`. | Try a preset putting shutter speed, aperture and ISO first. Verify missing fields and unlisted tags remain accessible. |
+
+**First question for the maintainer** — should temporary client picks disappear on close, or should the client be able to export a list to a separate file? This decision determines how a read-only review session can work without changing the source archive.
 
 ## Archive checks
 
