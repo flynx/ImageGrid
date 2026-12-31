@@ -31,6 +31,29 @@ function fingerprint(root){
 // All cards in an open shoot share its first date, including later
 // invocations of --multi --last and retries after midnight.
 const marker = '.ig-multi-open'
+
+// Older shoots have no durable evidence of verification. A fresh comparison
+// can describe one card as it exists today. Never open a session or write a
+// receipt into an old shoot, whose intended number of cards is unknown.
+function migrateLegacyCard(copy, source){
+	if(!exists(copy)?.isDirectory()){ throw Error('Invalid card copy: '+copy) }
+	const card = fs.realpathSync(copy)
+	const name = path.basename(card)
+	const shoot = /^- (\d{8})(?: - (.+))?$/.exec(path.basename(path.dirname(card)))
+	const single = /^- \d{8}\.\d+(?: - (.+))?$/.exec(name)
+	if(!single && !(shoot && /^\d{8}\.\d+$/.test(name) && name.startsWith(shoot[1]+'.'))){
+		throw Error('Unknown legacy card layout: '+copy) }
+	if(!source){ return null }
+	const original = fs.realpathSync(source)
+	if(!exists(original)?.isDirectory() || original === path.parse(original).root || original === card ||
+			card.startsWith(original+path.sep) || original.startsWith(card+path.sep)){
+		throw Error('An independent source card is required') }
+	const hash = fingerprint(original)
+	if(fingerprint(card) !== hash || fingerprint(original) !== hash){
+		throw Error('Legacy copy differs from the source card: '+copy) }
+	return {name, hash, multi:single ? '' : 'yes', title:(single ? single[1] : shoot[2]) || ''}
+}
+
 function openShoot(cwd, suffix){
 	const candidates = fs.readdirSync(cwd,{withFileTypes:true})
 		.filter(e => e.isDirectory() && /^- \d{8}/.test(e.name)
@@ -212,8 +235,11 @@ function transfer([src, method, multi, title, resume, session, last, interactive
 		console.log(multi ? [...new Set([...receipts,path.basename(completed)])].sort().join(',') : '') }
 	console.log(multi ? parent : target)
 }
-try {
-	if(process.argv[2] === '--finish'){ finish(process.argv[3], process.argv[4]) }
-	else { transfer(process.argv.slice(2)) }
+module.exports = {migrateLegacyCard}
+if(require.main === module){
+	try {
+		if(process.argv[2] === '--finish'){ finish(process.argv[3], process.argv[4]) }
+		else { transfer(process.argv.slice(2)) }
+	}
+	catch(err){ console.error(err.message); process.exitCode = 1 }
 }
-catch(err){ console.error(err.message); process.exitCode = 1 }

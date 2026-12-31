@@ -14,12 +14,105 @@ function fixture(t){
 		fs.mkdirSync(path.dirname(file(name)), {recursive:true})
 		fs.writeFileSync(file(name), data, {mode:0o755}) }
 	const read = name => fs.readFileSync(file(name), 'utf8')
-	const run = (script, ...args) => spawnSync('bash', [path.join(scripts,script+'.sh'), ...args], {
-		cwd, timeout:15000, encoding:'utf8',
-		env:{...process.env,PATH:file('bin')+':'+process.env.PATH} })
+	const run = (script, ...args) => {
+		// First launch of a fresh executable fixture can take >15 s on macOS.
+		const timeout = process.platform === 'darwin' && fs.existsSync(file('bin')) ? 60000 : 15000
+		const result = spawnSync('bash', [path.join(scripts,script+'.sh'), ...args], {
+			cwd, timeout, encoding:'utf8',
+			env:{...process.env,PATH:file('bin')+':'+process.env.PATH} })
+		assert.ifError(result.error)
+		return result }
 	return {file, write, read, run}
 }
 const unix = {skip:process.platform === 'win32'}
+const {migratePreviewLog, migrateSourceFile} = require(path.join(scripts,'process-archive.cjs'))
+const {migrateLegacyCard} = require(path.join(scripts,'transfer.cjs'))
+
+test('a camera JPEG copy can succeed without claiming that an index was built', unix, t => {
+	const {file,read,write,run} = fixture(t)
+	write('camera/DCIM/frame.JPG','original')
+	write('bin/ig','#!/bin/sh\nexit 32\n')
+	const p = run('sync-flash','--cp','--no-compress','camera','JPEG')
+	assert.equal(p.status,0,p.stderr)
+	assert.match(p.stderr,/No index was built/)
+	assert.match(p.stdout,/Card transfer complete/)
+	assert.doesNotMatch(p.stdout,/Archive complete/)
+	const dir = fs.readdirSync(file('.')).find(n=>n.startsWith('- '))
+	assert.equal(read(dir+'/DCIM/frame.JPG'),'original')
+	assert.equal(fs.existsSync(file(dir+'/.ImageGrid')),false)
+})
+
+test('legacy card comparison never invents or publishes a receipt', t => {
+	const {file,write} = fixture(t)
+	const card = '- 20250102 - Trip/20250102.001'
+	write(card+'/a.jpg','original')
+	write('camera/a.jpg','original')
+	const before = fs.readdirSync(file('.'),{recursive:true})
+	assert.equal(migrateLegacyCard(file(card)),null)
+	assert.throws(()=>migrateLegacyCard(file(card),file(card)),/independent/)
+	assert.throws(()=>migrateLegacyCard(file(card),path.parse(file(card)).root),/independent/)
+	const receipt = migrateLegacyCard(file(card),file('camera'))
+	assert.equal(receipt.name,'20250102.001')
+	assert.equal(receipt.multi,'yes')
+	assert.equal(receipt.title,'Trip')
+	assert.match(receipt.hash,/^[a-f0-9]{64}$/)
+	assert.deepEqual(migrateLegacyCard(file(card),file('camera')),receipt)
+	assert.deepEqual(fs.readdirSync(file('.'),{recursive:true}),before)
+	write('camera/a.jpg','modified')
+	assert.throws(()=>migrateLegacyCard(file(card),file('camera')),/differs/)
+})
+
+test('resolve old ExifTool paths only for an unambiguous RAW', t => {
+	const {file,write} = fixture(t)
+	const root = file('shoot')
+	const name = path.join('card','DCIM','IMG.ARW')
+	const src = path.join(root,name)
+	write('shoot/card/DCIM/IMG.ARW','photo')
+	for(const recorded of [name,'./card/DCIM/IMG.ARW','././shoot/card/DCIM/IMG.ARW']){
+		assert.equal(migrateSourceFile(root,src,recorded),name) }
+	for(const recorded of [null,'./../shoot/card/DCIM/IMG.ARW','./another/card/DCIM/IMG.ARW']){
+		assert.equal(migrateSourceFile(root,src,recorded),null) }
+	assert.throws(()=>migrateSourceFile(root,file('outside.ARW'),'../outside.ARW'),/inside/)
+	write('shoot/shoot/card/DCIM/IMG.ARW','different')
+	assert.throws(()=>migrateSourceFile(root,src,'./shoot/card/DCIM/IMG.ARW'),/Ambiguous/)
+	assert.throws(()=>migrateSourceFile(root,path.join(root,'shoot',name),'./shoot/card/DCIM/IMG.ARW'),/Ambiguous/)
+})
+
+test('reuse the original shell template’s EXIF and preview without rewriting either', unix, async t => {
+	const {file,write,run} = fixture(t)
+	const exif = (...args) => spawnSync('exiftool',args,{cwd:file('.')})
+	if(exif('-ver').error?.code === 'ENOENT'){ return t.skip('Requires ExifTool') }
+	const sharp = require('sharp')
+	const source = '././shoot/card/DCIM/IMG.tiff'
+	const jpg = 'shoot/card/preview (RAW)/IMG.jpg'
+	const json = 'shoot/card/metadata/IMG.json'
+	const pixels = sharp({create:{width:24,height:24,channels:3,background:'red'}})
+	write(source,await pixels.clone().tiff().toBuffer())
+	write('embedded.jpg',await pixels.jpeg().toBuffer())
+	const embed = exif('-overwrite_original','-PreviewImage<=embedded.jpg',source)
+	assert.equal(embed.status,0,embed.stderr.toString())
+	const output = '%-:1d/preview (RAW)/%f.jpg'
+	const old = exif('-b','-previewimage','-w',output,
+		'-execute','-FileModifyDate<DateTimeOriginal','-addtagsfromfile','@','-srcfile',output,
+		'-all>all','-xmp','-overwrite_original','-execute','-j','-G','-w','%-:1d/metadata/%f.json',
+		'-common_args','--ext','jpg','-r','././shoot/')
+	assert.equal(old.status,0,old.stderr.toString())
+	const originals = [source,json,jpg].map(name=>fs.readFileSync(file(name)))
+	assert.equal(JSON.parse(originals[1])[0].SourceFile,source)
+	const processShoot = () => run('process-archive','--skip-cache','shoot')
+	for(let i=0;i<2;i++){
+		const p = processShoot()
+		assert.equal(p.status,0,p.stderr)
+		assert.deepEqual(fs.readdirSync(file('shoot/card/metadata')),['IMG.json'])
+		assert.deepEqual(fs.readdirSync(file('shoot/card/preview (RAW)')),['IMG.jpg'])
+		assert.deepEqual([source,json,jpg].map(name=>fs.readFileSync(file(name))),originals) }
+	write(jpg,'edited')
+	const failed = processShoot()
+	assert.notEqual(failed.status,0)
+	assert.match(failed.stderr,/Existing preview differs/)
+	assert.equal(fs.readFileSync(file(jpg),'utf8'),'edited')
+})
+
 test('collect previews twice without replacing legacy backups, originals or numbered files', unix, t => {
 	const {file,write,read,run} = fixture(t)
 	const dest = 'shoot/all/preview (RAW)/'
@@ -31,8 +124,12 @@ test('collect previews twice without replacing legacy backups, originals or numb
 		assert.equal(p.status,0,p.stderr) }
 	assert.equal(run('process-archive','--skip-all','--common-previews','all','shoot').status,0)
 	assert.deepEqual(fs.readdirSync(file(dest)).sort(), names)
+	const log = file('shoot/all/.imagegrid-previews.jsonl')
+	assert.equal(migratePreviewLog(log).size,0)
+	assert.equal(fs.existsSync(log),false)
 	for(let i=0; i<2; i++){
 		collect('--skip-archive','--skip-cache')
+		assert.equal(migratePreviewLog(log).size,2)
 		for(const name of names){ assert.equal(read(dest+name),name) }
 		assert.deepEqual(fs.readdirSync(file(dest)).map(name=>read(dest+name)).sort(),
 			[...names,'card A','card B'].sort()) }
@@ -67,7 +164,7 @@ test('a failed second card cannot start processing, resume checks content and ke
 	write('bin/cp','#!/bin/sh\nexit 32\n')
 	const failed = sync('--last','second','Test')
 	assert.notEqual(failed.status,0)
-	assert.doesNotMatch(failed.stdout,/Archive complete/)
+	assert.doesNotMatch(failed.stdout,/Archive complete|Card transfer complete/)
 	const pending = file(shoot+'/'+files().find(n=>n.startsWith('.ig-pending-')))
 	const retry = card => sync('--last','--resume',pending,card,'Test')
 	assert.notEqual(retry('first').status,0)

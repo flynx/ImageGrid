@@ -9,6 +9,50 @@ $ cp -R ./media PATH_TO_ARCHIVE_DRIVE
 The scripts are stored with the archive for generational compatibility,
 both building and documenting the structure the archive was created with.
 
+## Reviewing the archive changes
+
+These are templates for **new shoots**. Keep the scripts that came with an
+existing drive. Try the new set together in a separate work directory on
+copies. None of these helpers has to run to open a Viewer index.
+
+| Label | Previous behaviour and purpose | Change and trade-off |
+| --- | --- | --- |
+| ARCH | Bash kept the workflow easy to inspect and carry on a drive. | Bash still handles prompts and invokes the tools. Node helpers compare paths and file content, keep transfer records and report failures. This adds a Node runtime requirement and two files to deploy together. |
+| WORKFLOW | The interactive menu let the operator toggle verification and continue after a mismatch. | The prompts now ask for the card, title and additional cards. Verification is mandatory. A retry preserves the failed copy, which takes extra time and space. |
+| FORMAT | A dated directory identified a card. Its presence alone could not show that the copy finished. | Transfer records and a separate list of expected cards allow verification before indexing. Keep these records with the shoot. Old scripts cannot interpret a pending session. |
+| FORMAT | Common previews used hard links to save space. A basename or a suffix did not establish the source of a preview. | New copies have independent bytes. Two append-only logs track source associations. Old files keep their names and creating independent copies can consume more disk space. |
+| FIX | ExifTool stored the shoot path as supplied to the shell. A different prefix could make the same RAW appear new. | Recognize the old path and re-extract the preview for comparison. An ambiguous reference or mismatched JPEG stops processing for inspection. |
+| TWEAK | A successful copy could appear to include an index even when no RAW previews were found. | Transfer and indexing now report separate results. For a JPEG-only card the copy still succeeds. Use **Load images** on the copied JPEG folder to start a Viewer edit. |
+
+### Migration on a working copy
+
+The adapters can be called from Node in `media/img/my/work`. Loading the
+modules does not run an import. They leave existing files intact.
+
+- [`migrateSourceFile(root, src, recorded)`](media/img/my/work/process-archive.cjs)
+  maps a known RAW's old ExifTool `SourceFile` such as
+  `./shoot/card/DCIM/IMG.ARW` to `card/DCIM/IMG.ARW`. Supply absolute
+  shoot and RAW paths. This matches a path only. Normal processing verifies
+  an existing JPEG against a temporary extraction, including the old XMP
+  command when needed. It leaves the original JSON and JPEG untouched.
+- [`migratePreviewLog(log)`](media/img/my/work/process-archive.cjs) reads
+  `.imagegrid-previews.jsonl` or `.imagegrid-resizes.jsonl` into a map.
+  A missing log yields an empty map. The next gather or resize reserves
+  unused names and logs only completed outputs. A repeated run checks
+  the recorded hashes. Keep unrecorded previews and backups for comparison.
+- [`migrateLegacyCard(copy, source)`](media/img/my/work/transfer.cjs)
+  returns a transfer record in memory for one dated card directory only
+  after a fresh comparison with the original card. With no source it
+  returns `null`. A mismatch, including later additions to the copy,
+  stops the comparison. This can only establish a match today. It cannot
+  recover the original number of cards or certify a past transfer.
+  It writes no receipts and never opens a session. Finish an old shoot
+  with its original tools or import the original cards under a fresh title.
+
+For rollback, keep the original drive layout and scripts together. Never
+mix old and new scripts during an import or delete pending records to
+bypass a failed check.
+
 
 ## Scripts
 

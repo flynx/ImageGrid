@@ -400,7 +400,8 @@ test('13 | Low-resolution processing must keep a distinct preview when a legacy 
         await fs.mkdir(bin)
         await fs.writeFile(bin + '/vips', '#!/bin/sh\nexec cp "$2" "$(printf %s "$3" | cut -d "[" -f 1)"\n', { mode: 0o755 })
         const result = spawnSync(process.execPath, [processArchive, '-l', '-c', '--skip-cache', dir], {
-            cwd: root, encoding: 'utf8', timeout: 15000,
+            // First launch of the temporary vips script can take >15 s on macOS.
+            cwd: root, encoding: 'utf8', timeout: process.platform === 'darwin' ? 60000 : 15000,
             env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH }
         })
         assert.ifError(result.error)

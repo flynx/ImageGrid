@@ -25,7 +25,8 @@ async function fixture(t) {
     write('bin/ig', '#!/bin/sh\n[ "$1" = init ] || exit 44\nprintf "%s\\n" "$2" >> "$PWD/indexed"\n')
     const run = (script, args, input = '', overrides = {}) => {
         const p = spawnSync('bash', [path.join(scripts, script + '.sh'), ...args], {
-            cwd: dir, encoding: 'utf8', input, timeout: 15000,
+            // First launch of the temporary ig or rsync script can take >15 s on macOS.
+            cwd: dir, encoding: 'utf8', input, timeout: process.platform === 'darwin' ? 60000 : 15000,
             env: {...process.env, HOME: dir, TZ: 'UTC',
                 PATH: [at('bin'), path.dirname(process.execPath), process.env.PATH].join(path.delimiter),
                 ...overrides}
@@ -81,6 +82,8 @@ test('A2 One interactive multi-card session crossing midnight indexes both cards
     const result = run('sync-flash', ['--interactive', '--cp', '--no-compress'],
         './A\nTrip\ny\ny\n./B\nn\n', {NODE_OPTIONS: '--require="' + at('clock.cjs') + '"'})
     assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout,/Indexed preview directories: 1/)
+    assert.match(result.stdout,/Card transfer complete/)
     const indexed = fs.readFileSync(at('indexed'), 'utf8').trim().split('\n')
     assert.equal(indexed.length, 1)
     assert.deepEqual(fs.readdirSync(indexed[0]).sort(), ['A.jpg', 'B.jpg'], result.stdout)
@@ -270,7 +273,7 @@ for(const fault of ['offline','empty replacement','different receipts']){
             './A\nTrip\ny\ny\n./B\nn\n',{NODE_OPTIONS:'--require="'+at('interrupt.cjs')+'"',FAULT:fault})
         assert.notEqual(result.status,0,result.stdout)
         assert.match(result.stderr,/No open multi-card shoot|Active shoot changed/)
-        assert.doesNotMatch(result.stdout,/Archive complete/)
+        assert.doesNotMatch(result.stdout,/Archive complete|Card transfer complete/)
         assert.ok(!fs.existsSync(at('indexed')))
         assert.ok(fs.existsSync(at('offline','.ig-multi-open')))
         assert.ok(!fs.readdirSync(at()).some(n=>n.startsWith('- ')) || fault!=='offline')

@@ -82,4 +82,4 @@ if [[ $multi || $last ]]; then args+=(-c); fi
 "$here/process-archive.sh" "${args[@]}" "$shoot"
 if [[ $compress ]]; then "$here/compress-archive.sh" "$shoot"; fi
 if [[ $(pwd -P) == "$here" && -f ../../../../snapshot.sh ]]; then ../../../../snapshot.sh; fi
-echo "Archive complete: $shoot"
+echo "Card transfer complete: $shoot"

@@ -16,8 +16,8 @@ function numbered(name, i){
 	const {name:base, ext} = path.parse(name)
 	return i ? base+'_'+i+ext : name
 }
-function tool(cmd, args){
-	return execFileSync(cmd, args, {maxBuffer:128*1024*1024, stdio:['ignore','pipe','inherit']})
+function tool(cmd, args, cwd){
+	return execFileSync(cmd, args, {cwd, maxBuffer:128*1024*1024, stdio:['ignore','pipe','inherit']})
 }
 function digest(data){
 	return createHash('sha256').update(data).digest('hex')
@@ -36,7 +36,10 @@ function fileDigest(file){
 	return hash.digest('hex')
 }
 
-function readLog(log){
+// Older templates left no mapping. Start with an empty map rather than
+// assigning an existing JPEG to a source based on its name or pixels.
+// The first successful copy or resize appends the new association.
+function migratePreviewLog(log){
 	const entry = exists(log)
 	if(entry && (!entry.isFile() || entry.nlink !== 1)){
 		throw Error('Invalid or linked preview log: '+log) }
@@ -53,7 +56,7 @@ function readLog(log){
 // A changed source or an edited destination gets a fresh name on the next run.
 function collect(root, dir, sources){
 	const log = path.join(path.dirname(dir),'.imagegrid-previews.jsonl')
-	const previous = readLog(log)
+	const previous = migratePreviewLog(log)
 	for(const src of sources){
 		if(path.dirname(src) === dir){ continue }
 		const source = path.relative(root,src)
@@ -73,6 +76,39 @@ function collect(root, dir, sources){
 			break } }
 }
 
+// The shell template passed "./<shoot>" to ExifTool, which preserved that
+// prefix in SourceFile. New records use paths relative to the shoot.
+// Match only a known input and still verify the freshly extracted bytes.
+function migrateSourceFile(root, src, recorded){
+	const source = path.relative(root,src)
+	if(!source || path.isAbsolute(source) || source === '..' || source.startsWith('..'+path.sep)){
+		throw Error('Expected a RAW inside the shoot: '+src) }
+	if(recorded === source){ return source }
+	if(typeof recorded !== 'string' || !recorded.startsWith('./') ||
+			recorded.split(/[\\/]/).includes('..')){ return null }
+	const relative = path.normalize(recorded)
+	if(relative === source){
+		const prefix = path.basename(root)+path.sep
+		if(source.startsWith(prefix) && exists(path.join(root,source.slice(prefix.length)))){
+			throw Error('Ambiguous legacy SourceFile: '+recorded) }
+		return source }
+	if(relative !== path.join(path.basename(root),source) && path.resolve(relative) !== src){
+		return null }
+	if(exists(path.join(root,relative))){
+		throw Error('Ambiguous legacy SourceFile: '+recorded) }
+	return source
+}
+
+// Older ExifTool commands copied tags differently, including XMP. Recreate
+// that result in the private directory before accepting a legacy JPEG.
+function legacyPreviewHash(tmp, src, bytes){
+	const file = path.join(tmp,'legacy.jpg')
+	fs.writeFileSync(file,bytes,{flag:'wx'})
+	tool('exiftool',['-FileModifyDate<DateTimeOriginal','-addtagsfromfile','@',
+		'-srcfile','legacy.jpg','-all>all','-xmp','-overwrite_original',src],tmp)
+	return fileDigest(file)
+}
+
 // Select one basename for both outputs. Existing files of unknown origin
 // (including imports made by older versions) must never be repurposed.
 function extract(root, src, low){
@@ -88,10 +124,12 @@ function extract(root, src, low){
 		const json = path.join(metadata,name+'.json')
 		const jpg = path.join(output,name+'.jpg')
 		const record = exists(json)
+		let legacy = false
 		if(record){
 			if(!record.isFile()){ continue }
 			const [info] = JSON.parse(fs.readFileSync(json,'utf8'))
-			if(info.SourceFile !== source){ continue }
+			if(migrateSourceFile(root,src,info.SourceFile) !== source){ continue }
+			legacy = !info.ImageGridSourceSHA256 && !info.ImageGridPreviewSHA256
 			if(info.ImageGridSourceSHA256 && info.ImageGridSourceSHA256 !== input){
 				throw Error('RAW source changed. Preserve the old metadata and preview before reimporting '+src) }
 			if(info.ImageGridPreviewSHA256 && exists(jpg)?.isFile()){
@@ -118,8 +156,10 @@ function extract(root, src, low){
 				fs.writeFileSync(json,JSON.stringify(info,null,2)+'\n',{flag:'wx'})
 			} else if(exists(jpg)){
 				// Check legacy pairs against a new extraction before reuse.
-				if(!exists(jpg).isFile() || fileDigest(jpg) !== hash){
+				const actual = exists(jpg).isFile() && fileDigest(jpg)
+				if(!actual || (actual !== hash && (!legacy || actual !== legacyPreviewHash(tmp,src,bytes)))){
 					throw Error('Existing preview differs from RAW source: '+jpg) }
+				if(fileDigest(src) !== input){ throw Error('RAW source changed during extraction: '+src) }
 				return }
 			fs.copyFileSync(image,jpg,fs.constants.COPYFILE_EXCL)
 			const time = fs.statSync(src).mtime
@@ -133,7 +173,7 @@ function extract(root, src, low){
 function resizeAll(folder){
 	const parent = path.dirname(folder)
 	const log = path.join(parent,'.imagegrid-resizes.jsonl')
-	const previous = readLog(log)
+	const previous = migratePreviewLog(log)
 	for(const src of photos([folder])){
 		const dir = directory(path.join(parent,preview))
 		const source = path.basename(src)
@@ -233,12 +273,19 @@ function main(args){
 		collect(root,dest,photos(dirs))
 		dirs = [dest] }
 	if(!skipCache){
+		let indexed = 0
 		for(const dir of dirs){
 			if(photos([dir]).next().done){ continue }
 			try { execFileSync('ig',['init',dir],{stdio:'inherit'}) }
 			catch(err){
 				if(err.code !== 'ENOENT'){ throw err }
-				execFileSync('buildcache',[dir],{stdio:'inherit',env:{...process.env,PYTHONIOENCODING:'UTF-8'}}) } } }
+				execFileSync('buildcache',[dir],{stdio:'inherit',env:{...process.env,PYTHONIOENCODING:'UTF-8'}}) }
+			indexed++ }
+		if(!indexed){
+			console.warn('No RAW previews to index. No index was built. Open camera JPEG folders with Load images.') }
+		else { console.log('Indexed preview directories: '+indexed) } }
 }
-try { main(process.argv.slice(2)) }
-catch(err){ console.error(err.message); process.exitCode = 1 }
+module.exports = {migrateSourceFile, migratePreviewLog}
+if(require.main === module){
+	try { main(process.argv.slice(2)) }
+	catch(err){ console.error(err.message); process.exitCode = 1 } }
