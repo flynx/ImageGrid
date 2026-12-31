@@ -161,3 +161,10 @@ test('undo restores an empty ribbon pruned by a vertical move', () => {
 	ig.undo()
 	assert.deepEqual(state(ig), before)
 })
+
+test('visible endpoints do not materialize the complete sequence for navigation', t => {
+	const ig = threeRibbons()
+	const getImages = t.mock.method(ig.data, 'getImages')
+	bounds(ig, 'a', 'e')
+	assert.ok(getImages.mock.calls.every(call => call.arguments[0] != 'loaded'))
+})

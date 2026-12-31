@@ -82,6 +82,17 @@ function(base, ...others){
 
 //---------------------------------------------------------------------
 	
+// Avoid merging every sparse ribbon when the global edge is already visible.
+// Crops and collapsed groups may hide it, requiring a loaded-only lookup.
+var visibleEdge = function(data, edge){
+	var i = edge == 0 ? 0 : data.order.length - 1
+	for(var ribbon of data.ribbon_order){
+		var gid = data.ribbons[ribbon][i]
+		if(gid != null){
+			return gid } }
+	return data.getImage(edge, 'loaded') }
+
+
 // XXX split this into read and write actions...
 var BaseActions = 
 module.BaseActions = 
@@ -569,10 +580,9 @@ actions.Actions({
 		{mode: function(target){ 
 			return this.data.getImageOrder('ribbon', target) == 0 && 'disabled' }},
 		function(all){ 
-			this.focusImage(0, 
-				all == null ? 
-					'ribbon' 
-					: 'loaded') }],
+			all == null ?
+				this.focusImage(0, 'ribbon')
+				: this.focusImage(visibleEdge(this.data, 0)) }],
 	lastImage: ['Navigate/Last image in current ribbon',
 		core.doc`Focus last image...
 
@@ -586,10 +596,9 @@ actions.Actions({
 			return this.data.getImageOrder('ribbon', target) 
 				== this.data.getImageOrder('ribbon', -1) && 'disabled' }},
 		function(all){ 
-			this.focusImage(-1, 
-				all == null ? 
-					'ribbon' 
-					: 'loaded') }],
+			all == null ?
+				this.focusImage(-1, 'ribbon')
+				: this.focusImage(visibleEdge(this.data, -1)) }],
 	firstGlobalImage: ['Navigate/First image globally',
 		core.doc`Get first image globally...
 
@@ -597,7 +606,7 @@ actions.Actions({
 			.firstImage('global')
 		`,
 		{mode: function(){ 
-			return this.current == this.data.getImage(0, 'loaded') && 'disabled' }},
+			return this.current == visibleEdge(this.data, 0) && 'disabled' }},
 		function(){ this.firstImage(true) }],
 	lastGlobalImage: ['Navigate/Last image globally',
 		core.doc`Get last image globally...
@@ -608,7 +617,7 @@ actions.Actions({
 		NOTE: this symmetrical to .firstGlobalImage(..) see docs for that.
 		`,
 		{mode: function(){ 
-			return this.current == this.data.getImage(-1, 'loaded') && 'disabled' }},
+			return this.current == visibleEdge(this.data, -1) && 'disabled' }},
 		function(){ this.lastImage(true) }],
 
 	// XXX skip unloaded images... (groups?)
