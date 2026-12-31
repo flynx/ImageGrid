@@ -1475,6 +1475,17 @@ module.FileSystemSaveHistory = core.ImageGridFeatures.Feature({
 //---------------------------------------------------------------------
 // Save History UI...
 
+// Keep the wall clock recorded in the filename. Setting the month on
+// today's date can roll short months into the next month on the 29th–31st.
+var formatSaveDate =
+module.formatSaveDate =
+function(date){
+	return String(date).replace(
+		/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(\d{3})?$/,
+		function(_, year, month, day, hour, minute, second, ms){
+			return year +'-'+ month +'-'+ day +' '+ hour +':'+ minute +':'+ second
+				+ (ms ? '.'+ ms : '') }) }
+
 // XXX add comment editing...
 // XXX should this also list journal stuff or have the ability for extending???
 var FileSystemSaveHistoryUIActions = actions.Actions({
@@ -1580,15 +1591,13 @@ var FileSystemSaveHistoryUIActions = actions.Actions({
 						// if nothing changed...
 						} else if(that.changes === false){
 							var first = list.shift()
-							first && make(_makeTitle(Date.fromTimeStamp(first).toShortDate(), first))	
+							first && make(_makeTitle(formatSaveDate(first), first))
 								.on('open', function(){
 									that.loadIndex(that.location.path, first) }) }
 
 						list
 							.forEach(function(d){
-								var txt = Date.fromTimeStamp(d).toShortDate()
-
-								make(_makeTitle(Date.fromTimeStamp(d).toShortDate(), d))	
+								make(_makeTitle(formatSaveDate(d), d))
 									.attr('timestamp', d)
 									.on('open', function(){
 										// auto save...
@@ -3122,7 +3131,7 @@ var FileSystemWriterUIActions = actions.Actions({
 			// generic helpers...
 			var getName = function(preset){
 				var date = preset.date
-					&& Date.fromTimeStamp(preset.date).toShortDate()
+					&& formatSaveDate(preset.date)
 				date = date ? 
 					date + ' - '
 					: ''

@@ -118,6 +118,32 @@ test('open a historical snapshot before the bad delta and replay valid diffs in 
 	assert.equal(Object.keys(await file.loadSaveHistoryList(index)).length, 3)
 })
 
+test('history distinguishes legacy saves and millisecond edits in the same second', async t => {
+	const dir = await tempDir(t)
+	const index = dir + '/.ImageGrid'
+	const {formatSaveDate} = load('features/filesystem')
+	const dates = ['20260606112233', '20260606112233040', '20260606112233070', '20260606112234']
+	const states = dates.map((stamp, i) => ({
+		images: {a:{orientation: i * 90}},
+		tags: {tags:{[stamp]: ['a']}},
+	}))
+	for(const [i, stamp] of dates.entries()){
+		const {images, tags} = states[i]
+		await file.writeIndex({[i ? 'images-diff' : 'images']: images, tags}, index, stamp)
+	}
+	const history = Object.keys(await file.loadSaveHistoryList(index)).sort()
+	assert.deepEqual(history, dates)
+	assert.deepEqual(history.map(formatSaveDate), [
+		'2026-06-06 11:22:33', '2026-06-06 11:22:33.040',
+		'2026-06-06 11:22:33.070', '2026-06-06 11:22:34',
+	])
+	assert.equal(formatSaveDate('20240229010101000'), '2024-02-29 01:01:01.000')
+	for(const [i, stamp] of dates.entries()){
+		assert.deepEqual((await file.loadIndex(dir, null, stamp))[dir], states[i])
+	}
+	assert.deepEqual((await file.loadIndex(dir))[dir], states.at(-1))
+})
+
 test('empty directories and inaccessible index files cannot replace the active index', async t => {
 	const dir = await tempDir(t)
 	const index = dir + '/.ImageGrid'
