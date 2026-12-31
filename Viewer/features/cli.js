@@ -509,7 +509,11 @@ var CLIActions = actions.Actions({
 						return }
 					index.markChanged('all')
 					if(index.makePreviews){
-						await index.makePreviews('all') }
+						// The queue resolves with individual resize promises.
+						await Promise.all(await index.makePreviews('all'))
+						// Only register files that were actually produced, and
+						// only from this shoot's index, before publishing it.
+						await index.getPreviews('all', pathlib.join(path, index.config['index-dir'])) }
 					if(mode == 'create'){
 						index.sortImages() }
 					return index.saveIndex() }) }],
@@ -722,9 +726,12 @@ var CLIActions = actions.Actions({
 			},
 
 		})},
-		async function(path, options){
+		async function(path, options={}){
 			this.setupFeatures()
-
+			// Loading starts background metadata tasks before checkIndex runs.
+			// Disable their disk writes for this read-only CLI invocation.
+			if(options.ro){
+				this.config['preview-generate-threshold'] = 0 }
 			await this.loadIndex(path ?? '.')
 
 			var changes = await this.checkIndex({readOnly: !!options.ro})
