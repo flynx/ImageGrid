@@ -80,8 +80,14 @@ async function test(){
 				const original = ig.images.getBestPreview(ig.current, undefined, true).url
 				await ig.copy()
 				return path.normalize(original) })
-			const copied = await app.evaluate(({clipboard}) =>
-				[clipboard.readText(), clipboard.readImage().getSize()])
+			const copied = await app.evaluate(async ({clipboard, nativeImage}) => {
+				const items = await clipboard.read()
+				const picture = items.find(item => item.types.includes('image/png'))
+				if(!picture){
+					throw new Error('No PNG on system clipboard: ' + items.map(item => item.types)) }
+				const blob = await picture.getType('image/png')
+				const image = nativeImage.createFromBuffer(Buffer.from(await blob.arrayBuffer()))
+				return [await clipboard.readText(), image.getSize()] })
 			assert.deepEqual(copied, [expected, {width:240, height:320}])
 			console.log('Copied the rotated photo and its path') }
 		console.log('Desktop package verified on', process.platform, process.arch)
