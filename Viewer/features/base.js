@@ -69,15 +69,13 @@ function(base, ...others){
 		// deconflict...
 		// NOTE: .data.join(..) deconflicts data internally, we need to keep 
 		// 		the deconflicted GIDs in sync with .images...
-		if(base.data.deconfliction){
+		var changes = base.data.deconfliction
+		if(changes){
 			res.conflicts ??= []
-			res.conflicts[i] = base.data.deconfliction
-			for(var c in base.data.deconfliction ?? {}){
-				var n = base.data.deconfliction[c]
-				other.images.replaceGID(c, n) }
+			res.conflicts[i] = changes
 			delete base.data.deconfliction }
 		// merge images...
-		base.images.join(other.images) } 
+		base.images.join(other.images, changes) }
 	return res }
 
 

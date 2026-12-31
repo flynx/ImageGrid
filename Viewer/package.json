@@ -66,6 +66,7 @@
     "ig": "ig.js"
   },
   "scripts": {
+    "test": "node --test",
     "start": "echo Use 'make run' instead of npm start..."
   },
   "-vim-cfg": " vim:set ts=2 sw=2 expandtab : "

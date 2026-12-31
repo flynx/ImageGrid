@@ -706,10 +706,14 @@ module.ImagesPrototype = {
 		return (new Images()).load(this.json()) },
 	// NOTE: this will join the other data into the current object in-place,
 	// 		use .clone() to preserve current data...
-	join: function(other){
+	// Apply the incoming data's GID changes without rewriting the source.
+	join: function(other, replacements){
 		var that = this
 
 		other.forEach(function(gid, img){
+			if(replacements && Object.hasOwn(replacements, gid)){
+				gid = replacements[gid]
+				img = {...img, id: gid} }
 			that[gid] = img
 		})
 
