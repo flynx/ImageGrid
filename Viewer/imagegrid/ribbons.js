@@ -1392,8 +1392,9 @@ var RibbonsPrototype = {
 		gid = gid == null ? this.elemGID() : gid
 		image = image == null ? this.getImage() : $(image)
 
-		// collect marks...
-		image.after(this.getImageMarks(gid))
+		// A dialog preview shares the GID but must not take the ribbon's marks.
+		if(!(options && options.nochrome)){
+			image.after(this.getImageMarks(gid)) }
 
 		;(this.__image_updaters || [])
 			.forEach(function(update){

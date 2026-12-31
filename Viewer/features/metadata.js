@@ -95,6 +95,28 @@ module.Metadata = core.ImageGridFeatures.Feature({
 // Metadata reader/writer...
 
 
+var readMetadataFile = async function(file){
+	var source = await fs.promises.readFile(file)
+	return new Promise(function(resolve, reject){
+		exiftool.metadata(source, function(err, data){
+			if(err || data.error){
+				reject(err || data)
+			} else {
+				resolve(data) } }) }) }
+
+var readSidecar = async function(file){
+	var ext = path.extname(file)
+	var base = file.slice(0, file.length - ext.length)
+	for(var suffix of ['.xmp', '.XMP']){
+		try {
+			return await readMetadataFile(base + suffix)
+		} catch(err){
+			// A sidecar is optional. Only try the other spelling if missing.
+			if(err.code != 'ENOENT'){
+				break } } }
+	return {} }
+
+
 // XXX add Metadata writer...
 var MetadataReaderActions = actions.Actions({
 	// NOTE: this will read both stat and metadata...
@@ -126,94 +148,42 @@ var MetadataReaderActions = actions.Actions({
 							this.images.keys()
 						: image == 'loaded' ?
 							this.data.getImages('loaded')
-						: image,
-					force, 
+						: image instanceof Array ?
+							image.slice()
+						: this.data.getImage(image),
+					force,
 				] },
-			function(image, force){
-				var that = this
-
-				var gid = this.data.getImage(image)
+			async function(gid, force){
 				var img = this.images && this.images[gid]
+				if(!img){
+					return false }
+				if(!force && (img.metadata || {}).ImageGridMetadata == 'full'){
+					return img.metadata }
 
-				if(!image && !img){
+				var file = this.getImagePath(gid)
+				if(!file){
 					return false }
 
-				if(!force 
-						&& (img.metadata || {}).ImageGridMetadata == 'full'){
-					return Promise.resolve(img.metadata) }
+				var [embedded, sidecar, stat] = await Promise.all([
+					readMetadataFile(file),
+					readSidecar(file),
+					img.birthtime ? null : fs.promises.stat(file),
+				])
 
-				//var full_path = path.normalize(img.base_path +'/'+ img.path)
-				var full_path = this.getImagePath(gid)
+				// Loading another index can reuse the same GID during a read.
+				if(!this.images || this.images[gid] !== img){
+					return false }
+				if(stat){
+					for(var key of ['atime', 'mtime', 'ctime', 'birthtime', 'size']){
+						img[key] = stat[key] } }
 
-
-				var readers = []
-				// main image...
-				readers.push(new Promise(function(resolve, reject){
-					fs.readFile(full_path, function(err, file){
-						if(err){
-							return reject(err) }
-
-						// read stat...
-						if(!that.images[gid].birthtime){
-							var img = that.images[gid]
-							var stat = fs.statSync(full_path)
-							
-							img.atime = stat.atime
-							img.mtime = stat.mtime
-							img.ctime = stat.ctime
-							img.birthtime = stat.birthtime
-
-							img.size = stat.size }
-
-						// read image metadata...
-						exiftool.metadata(file, function(err, data){
-							if(err){
-								reject(err)
-							} else if(data.error){
-								reject(data)
-							} else {
-								resolve(data) } }) }) }) ) 
-				// XMP sidecar files...
-				// NOTE: sidecar files take precedence over image metadata...
-				for(var ext of ['xmp', 'XMP']){
-					var xmp_path = full_path.replace(/\.[a-zA-Z0-9]*$/, '.'+ ext)
-					if(fs.existsSync(xmp_path)){
-						readers.push(new Promise(function(resolve, reject){
-							fs.readFile(xmp_path, function(err, file){
-								if(err){
-									// XXX log error...
-									resolve({}) }
-								exiftool.metadata(file, function(err, data){
-									if(err){
-										// XXX log error...
-										resolve({})
-									} else if(data.error){
-										// XXX log error...
-										resolve({})
-									} else {
-										console.log("@@@@", data)
-										resolve(data) } }) }) }))
-						break } }
-
-			// merge the data...
-			return Promise.all(readers)
-				.then(function(data){
-					// convert to a real dict...
-					// NOTE: exiftool appears to return an array 
-					// 		object rather than an actual dict/object
-					// 		and that is not JSON compatible....
-					that.images[gid].metadata =
-						Object.assign(
-							// XXX do we need to update or overwrite??
-							that.images[gid].metadata || {},
-							...data,
-							{
-								ImageGridMetadataReader: 'exiftool/ImageGrid',
-								// mark metadata as full read...
-								ImageGridMetadata: 'full',
-							})
-					that.markChanged 
-						&& that.markChanged('images', [gid]) }) })],
+				// exiftool returns fields on arrays. Use a JSON-safe object.
+				img.metadata = Object.assign(img.metadata || {}, embedded, sidecar, {
+					ImageGridMetadataReader: 'exiftool/ImageGrid',
+					ImageGridMetadata: 'full',
+				})
+				this.markChanged && this.markChanged('images', [gid])
+				return img.metadata })],
 	// XXX Q: should this be a linked task???
 	// 		...on one hand yes, on the other, saving after this may 
 	// 		unintentionally save other state from the main object...
@@ -447,15 +417,12 @@ var MetadataUIActions = actions.Actions({
 	// XXX should we replace 'mode' with nested set of metadata???
 	// XXX make this support multiple images...
 	// XXX make things editable only in when edit is loaded...
-	// XXX BUG: .dialog.updatePreview() is stealing marks from 
-	// 		the original image in ribbon...
-	// 		...see inside...
 	showMetadata: ['Image/Metadata...',
 		widgets.makeUIDialog(function(image, mode){
 			var that = this
 			image = this.data.getImage(image)
 			mode = mode || 'disabled'
-			data = this.images[image]
+			var data = this.images[image]
 
 			var preview_size = this.config['metadata-preview-size'] || 150
 
@@ -471,8 +438,6 @@ var MetadataUIActions = actions.Actions({
 					make.dialog.wait = function(){
 						make.Separator()
 						make.Spinner() }
-					// XXX BUG: this when attached is stealing marks from 
-					// 		the original image in ribbon...
 					make.dialog.updatePreview = function(){
 						var preview = this.preview = 
 							this.preview 
@@ -505,7 +470,7 @@ var MetadataUIActions = actions.Actions({
 							return }
 
 						// data...
-						gid = that.data.getImage(gid || 'current')
+						gid = that.data.getImage(gid || image)
 						var config = that.config['metadata-graph-config'] || {}
 						var url = that.images[gid].preview ?
 							that.images.getBestPreview(gid, size || 300, null, true).url
@@ -687,7 +652,7 @@ var MetadataUIActions = actions.Actions({
 			make.dialog.updateMetadata = 
 				function(metadata){
 					metadata = metadata 
-						|| that.getMetadata()
+						|| that.getMetadata(gid)
 
 					// build new data set and update view...
 					//this.options.data = _buildInfoList(image, metadata)
@@ -773,19 +738,22 @@ module.MetadataFSUI = core.ImageGridFeatures.Feature({
 		['showMetadata.pre',
 			function(image){
 				var that = this
-				var reader = this.readMetadata(image)
+				var gid = this.data.getImage(image)
+				var img = this.images[gid]
+				var reader = this.readMetadata(gid)
 
-				return reader 
+				return reader
 					&& function(client){
-						// add a loading indicator...
-						// NOTE: this will get overwritten when calling .updateMetadata()
+						var closed = false
+						client.close(function(){ closed = true })
 						client.wait()
+						function refresh(method){
+							if(!closed && that.images && that.images[gid] === img){
+								client[method]() } }
 
-						reader
-							.then(function(data){
-								client.updateMetadata() })
-							.catch(function(){
-								client.update() }) } }],
+						reader.then(
+							function(){ refresh('updateMetadata') },
+							function(){ refresh('update') }) } }],
 
 		// reload view when .ratingToRibbons('in-place') is called...
 		['ratingToRibbons',
