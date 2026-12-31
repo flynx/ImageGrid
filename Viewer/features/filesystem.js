@@ -825,7 +825,7 @@ var FileSystemLoaderActions = actions.Actions({
 						.map(function(action){
 							return context[action]() }))
 				.then(function(res){
-					return res.flat().length > 0 ?
+					return !options.readOnly && res.flat().length > 0 ?
 						context.saveIndex().then(function(){ return res })
 						: res }) }],
 
@@ -1696,6 +1696,53 @@ module.FileSystemLoaderURLHistoryUI = core.ImageGridFeatures.Feature({
 var EXPORT_PREVIEW_NAME = '%(fav)l%n%(-%c)c'
 
 
+// A failed copy must not replace the previous export or publish an index
+// pointing to missing files. Only merge mode writes to an existing directory.
+async function exportTo(context, path, clean, logger, write){
+	var source = context.location.path
+	var target = pathlib.resolve(source || '.', path)
+	var roots = context.location.loaded || [source]
+	for(var root of roots){
+		if(root && (pathlib.resolve(root, context.config['index-dir'] || '.ImageGrid') == target
+				|| isInside(target, pathlib.resolve(root)))){
+			throw new Error('Export would replace an image source: '+ target) } }
+	var exists = await fse.pathExists(target)
+	if(exists && !(await fse.lstat(target)).isDirectory()){
+		throw new Error('Not an export directory: '+ target) }
+	if(exists && !clean){
+		return write(target) }
+
+	await ensureDir(pathlib.dirname(target))
+	var staging = await fse.mkdtemp(target +'.export-')
+	try {
+		var result = await write(staging)
+		var backup = exists && context.backupDir(target, logger)
+		try {
+			await fse.move(staging, target)
+		} catch(err){
+			if(backup && !fse.existsSync(target)){
+				await fse.move(backup, target) }
+			throw err }
+		return result
+	} finally {
+		await fse.remove(staging) } }
+
+function isInside(dir, path){
+	var rel = pathlib.relative(dir, path)
+	return !pathlib.isAbsolute(rel) && rel != '..' && !rel.startsWith('..'+ pathlib.sep) }
+
+function exportPath(dir, relative){
+	var path = pathlib.resolve(dir, relative)
+	if(!isInside(dir, path) || path == dir){
+		throw new Error('Invalid export path: '+ relative) }
+	return path }
+
+async function copyExport(from, to, logger){
+	logger && logger.emit('queued', to)
+	await copy(from, to, {overwrite: false, errorOnExist: true, dereference: true})
+	logger && logger.emit('done', to) }
+
+
 // XXX rename: 'clean-target' -> 'merge-to-target'
 var FileSystemWriterActions = actions.Actions({
 	config: {
@@ -2011,7 +2058,8 @@ var FileSystemWriterActions = actions.Actions({
 				&& (process.platform == 'win32' 
 					|| process.platform == 'win64')
 				&& child_process
-					.spawn('attrib', ['+h', backup_dir]) }],
+					.spawn('attrib', ['+h', backup_dir])
+			return backup_dir }],
 
 	// Save index...
 	//
@@ -2103,283 +2151,125 @@ var FileSystemWriterActions = actions.Actions({
 	// Export current state as a full loadable index
 	//
 	//
-	// NOTE: if max_size is given the base image in the target path will
-	// 		be replaced with the largest preview under max_size.
-	//
-	// XXX resolve env variables in path...
-	// XXX what should happen if no path is given???
-	// XXX handle .image.path and other stack files...
-	// XXX local collections???
-	//
-	// XXX ASAP test settings['export-mode'] = 'copy best match'
-	// XXX BUG: max_size is measured by preview size and ignores main 
-	// 		image size...
-	// 		...this results in exported images being previews ONLY IF 
-	// 		they have previews larger than max_size...
-	// XXX when no previews present this should create at least one file
-	// 		of max_size...
-	// XXX might also be good to save/load the export options to .ImageGrid-export.json
-	// XXX log gid count instead of file count...
+	// In copy mode the largest preview within the limit becomes the
+	// primary file. With include_orig=false only previews are eligible.
 	exportIndex: ['- File/Export/Export index',
 		core.doc`
 
-			.exportIndex(path)
+			.exportIndex(path, max_size, include_orig, clean_target_dir)
 			.exportIndex(settings)
 
-		settings format:
-			{
-			}
+			settings: path, preview-size-limit, include-original,
+			          export-mode, clean-target
 
 		`,
-		function(path, max_size, include_orig, clean_target_dir, logger){
+		async function(path, max_size, include_orig, clean_target_dir, logger){
 			var that = this
-			var settings
 			logger = logger || this.logger
 			logger = logger && logger.push('Export index')
-
-			if(path && typeof(path) != typeof('str')){
-				settings = path
-				path = settings.path }
-			settings = settings 
-				|| this.config['export-settings'] 
-				|| {}
-			// XXX resolve env variables in path...
-			// 		...also add ImageGrid specifics: $IG_INDEX, ...
-			// XXX
-			path = path || './exported'
-			path = util.normalizePath(path)
-
-			max_size = parseInt(max_size 
-					|| settings['preview-size-limit']) 
-				|| null
-			// XXX make this dependant on max_size....
-			include_orig = include_orig || true
-			var resize = max_size 
-				&& this.makeResizedImage
+			var settings = path && typeof(path) == 'object' ?
+				path : this.config['export-settings'] || {}
+			path = typeof(path) == 'string' ? path : settings.path
+			max_size = parseInt(max_size || settings['preview-size-limit']) || null
+			include_orig = include_orig ?? settings['include-original'] ?? true
+			clean_target_dir = clean_target_dir ?? settings['clean-target']
+			var resize = include_orig && max_size && this.makeResizedImage
 				&& settings['export-mode'] != 'copy best match'
 
-			// clear/backup target...
-			clean_target_dir = clean_target_dir === undefined ? 
-				settings['clean-target'] 
-				: clean_target_dir
-			clean_target_dir
-				&& fse.existsSync(path)
-				&& this.backupDir(path, logger)
-
-
-			// resolve relative paths...
-			if(/^(\.\.?[\\\/]|[^\\\/])/.test(path) 
-					// and skip windows drives...
-					&& !/^[a-z]:[\\\/]/i.test(path)){
-				// XXX do we need to normalize???
-				path = this.location.path +'/'+ path }
-
 			var json = this.json()
-
-			// get all loaded gids...
 			var gids = []
 			for(var r in json.data.ribbons){
 				this.data.makeSparseImages(json.data.ribbons[r], gids) }
-			gids = gids.compact()
-
-			// build .images with loaded images...
-			var images = {}
-			gids.forEach(function(gid){
-				var img = json.images[gid]
-				if(img){
-					images[gid] = json.images[gid] } })
-
-			// prepare and save index to target path...
-			json.data.order = gids
-			json.images = images
-			// XXX should we check if index dir is present in path???
-			var index_path = path +'/'+ this.config['index-dir']
-
-			// copy previews for the loaded images...
-			// XXX should also optionally populate the base dir and nested favs...
-			var base_dir = this.location.path
-
-
-			// check if we have naming conflicts...
+			json.data.order = gids = gids.compact()
+			var images = json.images
+			json.images = {}
 			var conflicts = this.imageNameConflicts()
+			var pattern = this.config['export-conflicting-image-name'] || '%n%(-%g)c'
 
-			var pattern = this.config['export-conflicting-image-name'] || '%n%(-%g)c%e'
-			var total_len = this.data.length
+			return exportTo(this, path || './exported', clean_target_dir, logger, async function(dir){
+				var destinations = new Set()
+				for(var gid of gids){
+					var img = json.images[gid] = images[gid]
+					if(!img){
+						throw new Error('Missing image record: '+ gid) }
+					var base = img.base_path || that.location.path
+					delete img.base_path
+					if(img.type == 'virtual'){
+						continue }
+					var original = img.path
+					var previews = img.preview || {}
+					var sizes = Object.keys(previews)
+						.filter(function(size){
+							var p = previews[size]
+							// A preview may also point at the original file.
+							if(!p || (max_size && !(parseInt(size) <= max_size))
+									|| (original && pathlib.resolve(base, p) == pathlib.resolve(base, original))){
+								delete previews[size]
+								return false }
+							return true })
+						.sort(function(a, b){ return parseInt(b) - parseInt(a) })
+					if(!include_orig && original){
+						// A symlink or hard link is also the original, even if its
+						// name and advertised preview size are different.
+						var source = await fse.stat(pathlib.resolve(base, original))
+							.catch(function(err){
+								if(err.code != 'ENOENT'){
+									throw err } })
+						if(source){
+							for(var size of sizes){
+								var stat = await fse.stat(pathlib.resolve(base, previews[size]))
+								if(stat.dev == source.dev && stat.ino == source.ino){
+									delete previews[size] } }
+							sizes = sizes.filter(function(size){ return size in previews }) } }
+					var primary = original
+					if(!include_orig || !original || (max_size && !resize)){
+						var best = sizes.shift()
+						if(!best){
+							throw new Error('No matching preview for '+ (original || gid)) }
+						primary = previews[best]
+						delete previews[best] }
 
+					var name = include_orig && original ? original : primary
+					if(conflicts && include_orig && original){
+						name = pathlib.join(pathlib.dirname(name), that.formatImageName(
+							pattern, gid, {conflicts: conflicts.conflicts})) }
 
-			var queue = []
+					// Preview paths can collide across independently built indexes.
+					var reserve = function(relative){
+						var to = exportPath(dir, relative)
+						if(destinations.has(to)){
+							to = exportPath(dir, pathlib.join(pathlib.dirname(relative),
+								gid +' - '+ pathlib.basename(relative))) }
+						if(destinations.has(to) || fse.existsSync(to)){
+							throw new Error('Export file already exists: '+ to) }
+						destinations.add(to)
+						return util.normalizePath(pathlib.relative(dir, to)) }
 
-			gids.map(function(gid){
-				var img = json.images[gid]
-				var img_base = img.base_path
-				var previews = img.preview
+					img.path = reserve(name)
+					var to = exportPath(dir, img.path)
+					if(resize && original){
+						// Orientation is stored in the index, not baked into the pixels.
+						await that.makeResizedImage(gid, max_size, dir, {
+							name: img.path, transform: false, overwrite: false, logger })
+						await fse.access(to)
+					} else {
+						await copyExport(pathlib.resolve(base, primary), to, logger) }
 
-				var from_path = img.path
-				var to_path = img.path
+					for(var size of sizes){
+						var preview = previews[size]
+						previews[size] = reserve(preview)
+						await copyExport(pathlib.resolve(base, preview),
+							exportPath(dir, previews[size]), logger) } }
 
-				// resolve name conflicts...
-				if(conflicts){
-					var base = pathlib.dirname(img.path || '')
-					var name = pathlib.basename(img.path || (img.name + img.ext))
-
-					// update name via pattern...
-					name = that.formatImageName(pattern, 
-						gid, 
-						{
-							total_len: total_len,
-							conflicts: conflicts.conflicts,
-						})
-
-					// update name...
-					if(img.name){
-						img.name = img.name == img.path ? 
-								pathlib.join(base, name)
-							// name without extension...
-							: img.path == (img.name + img.ext) ? 
-								pathlib.join(base, name)
-									.split(/\./g)
-									.slice(0, -1)
-									.join('.')
-							// other name...
-							: img.name }
-
-					// update path...
-					to_path = img.path = pathlib.join(base, name)
-
-					// update previews...
-					// NOTE: this is needed if some of the previews are the 
-					// 		same as .path
-					Object.keys(img.preview || {})
-						.forEach(function(s){ 
-							var p = img.preview[s]
-							img.preview[s] = p == from_path ? 
-								to_path 
-								: p }) }
-
-				// NOTE: we are copying everything to one place so no 
-				// 		need for a base path...
-				delete img.base_path
-
-				if(previews || img.path){
-					var seen = new Set()
-					var max
-					var replace_orig = false
-					Object.keys(previews || {})
-						// limit preview size...
-						// NOTE: also remove the preview resolution if 
-						// 		it's smaller...
-						.filter(function(res){ 
-							// no size limit or match...
-							if(!max_size || parseInt(res) <= max_size){
-								// get the biggest remaining preview...
-								max = (max == null 
-										|| parseInt(res) > parseInt(max)) ?
-									res
-									: max
-								return true }
-							// skip and remove...
-							delete previews[res]
-							replace_orig = true })
-						// get paths...
-						.map(function(res){ 
-							if(res != max){
-								return decodeURI(previews[res]) }
-							// NOTE: we will skip including the preview 
-							// 		we are using as the primary image to
-							// 		save space...
-							delete previews[res] })
-						// add primary image (copy)...
-						// XXX check if any of the previews/main images 
-						// 		matches the size and copy instead of resize...
-						.concat((!resize
-								&& include_orig 
-								&& img.path) ? 
-							[[
-								(replace_orig && max != null) ? 
-									// replace the base image with the 
-									// largest available preview...
-									previews[max]
-									: from_path, 
-								img.path
-							]] 
-							: null)
-						// build the from/to paths...
-						.forEach(function(preview_path){
-							var to
-							if(preview_path == null){
-								return }
-							if(preview_path instanceof Array){
-								to = preview_path[1]
-								preview_path = preview_path[0] }
-
-							// we got a preview that is the same image as .path
-							if(preview_path == to_path){
-								to = to_path
-								preview_path = from_path }
-
-							var from = (img_base || base_dir) +'/'+ preview_path
-							to = path +'/'+ (to || preview_path)
-
-							// we do not need to report repeats...
-							// NOTE: these can occur because the same image can
-							// 		be included as a preview and as .path...
-							if(seen.has(to)){
-								return }
-
-							seen.add(to)
-
-							// XXX use queue for progress reporting...
-							logger && logger.emit('queued', to)
-
-							// destination exists...
-							if(fse.existsSync(to)){
-								logger && logger.emit('skipping', to)
-
-							// copy...
-							} else {
-								// XXX do we queue these or let the OS handle it???
-								// 		...needs testing, if node's fs queues the io
-								// 		internally then we do not need to bother...
-								queue
-									.push(copy(from, to)
-										.then(function(){
-											logger && logger.emit('done', to) })
-										.catch(function(err){
-											logger && logger.emit('error', err) })) } }) } })
-
-			// primary image (resize)...
-			resize
-				&& include_orig
-				&& queue
-					.push(this.makeResizedImage(gids, max_size, path, { 
-						// NOTE: we do not transform here so as to keep 
-						// 		the index as-is, minimizing changes...
-						transform: false, 
-						logger, 
-					}))
-
-			// index...
-			var index = this.prepareIndexForWrite(json, true)
-			// NOTE: if we are to use .saveIndex(..) here, do not forget
-			// 		to reset .changes
-			queue
-				.push(
-					file.writeIndex(
-						index.index,
-						index_path, 
-						index.date,
-						this.config['index-filename-template'], 
-						logger)
-						//logger || this.logger)
-				// set hidden file attribute on Windows...
-				.then(function(){
-					typeof(process) != 'undefined' 
-						&& (process.platform == 'win32' 
-							|| process.platform == 'win64')
-						&& child_process
-							.spawn('attrib', ['+h', index_path]) }))
-
-			return Promise.all(queue) }],
+				var index = that.prepareIndexForWrite(json, true)
+				var index_path = exportPath(dir, that.config['index-dir'])
+				await file.writeIndex(index.index, index_path, index.date,
+					that.config['index-filename-template'], logger)
+				if(process.platform == 'win32'){
+					child_process.spawn('attrib', ['+h', index_path]) }
+			}).catch(function(err){
+				logger && logger.emit('error', err)
+				throw err }) }],
 
 	// XXX ASAP transform images on export when "copy best preview"...
 	// XXX ASAP test settings['export-mode'] = 'copy best match'
