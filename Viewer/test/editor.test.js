@@ -250,3 +250,43 @@ for(const action of ['travelImageUp', 'travelImageDown']){
 		assert.deepEqual(state(ig), after)
 	})
 }
+
+for(const [action, end, target] of [
+	['shiftImageLeft', 'a', 'c'],
+	['shiftImageRight', 'e', 'a'],
+]){
+	test(action + ' at the edge cannot move an image on undo', () => {
+		const ig = editor()
+		ig.focusImage(end)
+		const before = state(ig)
+		ig.markChanged('none')
+		ig[action]()
+		assert.equal(ig.changes, false)
+		assert.equal(ig.journal?.length || 0, 0)
+		ig.undo()
+		assert.deepEqual(state(ig), before)
+	})
+
+	test(action + ' restores global order across sparse ribbons', () => {
+		const ig = editor()
+		ig.data.shiftImageUp('b')
+		ig.focusImage(target)
+		const before = state(ig)
+		ig[action]()
+		const after = state(ig)
+		assert.notDeepEqual(after.order, before.order)
+		ig.undo()
+		assert.deepEqual(state(ig), before)
+		ig.redo()
+		assert.deepEqual(state(ig), after)
+	})
+}
+
+test('undo restores the separate origins of images moved together', () => {
+	const ig = threeRibbons()
+	const before = state(ig)
+	ig.shiftImageRight(['a', 'c'])
+	assert.notDeepEqual(state(ig), before)
+	ig.undo()
+	assert.deepEqual(state(ig), before)
+})

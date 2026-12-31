@@ -830,25 +830,6 @@ core.ImageGridFeatures.Feature({
 //---------------------------------------------------------------------
 // Edit...
 
-// Generate an undo function for shift operations...
-//
-// NOTE: {undo: 'shiftImageDown'}, will not do here because we need to 
-// 		pass an argument to the shift action, as without an argument 
-// 		these actions will shift focus to a different image in the same 
-// 		ribbon...
-// 			.shiftImageDown(x)
-// 				shift image x without changing focus, i.e. the focused
-// 				image before the action will stay focused after.
-// 			.focusImage(x).shiftImageDown()
-// 				focus image x, then shift it down (current image default)
-// 				this will shift focus to .direction of current image.
-var undoShift = function(undo){
-	return function(a){ 
-		this[undo](a.args.length == 0 ? a.current : a.args[0]) }}
-
-
-// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - 
-
 // A vertical move can delete a ribbon when its last image leaves.
 // Keep the affected image IDs and the ribbon layout, not a copy of the index.
 var undoVerticalShift = {
@@ -885,6 +866,53 @@ var undoVerticalShift = {
 		this.shiftImage(entry.args[0] ?? entry.current)
 		this.reload && this.reload(true) },
 }
+
+
+// A horizontal move skips images on other ribbons. Moving back one step
+// restores the visible sequence but can leave the global order changed.
+var shiftHorizontally = function(offset){
+	function canMove(data, target){
+		var images = data.normalizeGIDs(target ?? data.current)
+		return images.length > 1
+			|| (images[0] != null && data.getImage(images[0], offset) != null) }
+
+	return [{
+		mode: offset < 0 ? 'prevImage' : 'nextImage',
+		undoable: function(entry){
+			if(entry.positions){
+				return true }
+			if(!canMove(this.data, entry.args[0])
+					|| !undoVerticalShift.undoable.call(this, entry)){
+				return false }
+			var index = this.data.order_index
+			entry.positions = entry.sources
+				.flatMap(([, images]) => images.map(gid => [gid, index[gid]]))
+				.sort((a, b) => a[1] - b[1])
+			entry.sortMethod = this.data.sort_method
+			return true },
+		undo: function(entry){
+			var order = this.data.order
+			var moved = []
+			for(var pair of entry.positions){
+				var i = order.indexOf(pair[0])
+				if(i >= 0){
+					order.splice(i, 1)
+					moved.push(pair) } }
+			for(var [gid, position] of moved){
+				order.splice(position, 0, gid) }
+			this.data.updateImagePositions()
+			this.shiftImageOrder(entry.args[0] ?? entry.current)
+			this.data.sort_method = entry.sortMethod
+			undoVerticalShift.undo.call(this, entry) },
+	}, function(target){
+		if(!canMove(this.data, target)){
+			return }
+		if(target == null){
+			this.direction = offset < 0 ? 'left' : 'right' }
+		this.data.shiftImage(target, offset, 'offset')
+		this.focusImage()
+		this.shiftImage(target)
+		this.shiftImageOrder(target) }] }
 
 
 // Record a stable ribbon ID, even when called with a numeric position.
@@ -1051,22 +1079,10 @@ actions.Actions({
 		function(target){
 			this.data.newRibbon(target, 'below')
 			this.shiftImageDown(target) }],
-	shiftImageLeft: ['Edit|Sort|Image/Shift image left', {
-		undo: undoShift('shiftImageRight'),
-		mode: 'prevImage'}, 
-		function(target){ 
-			if(target == null){
-				this.direction = 'left' }
-			this.data.shiftImageLeft(target) 
-			this.focusImage() }],
-	shiftImageRight: ['Edit|Sort|Image/Shift image right', {
-		undo: undoShift('shiftImageLeft'),
-		mode: 'nextImage'}, 
-		function(target){ 
-			if(target == null){
-				this.direction = 'right' }
-			this.data.shiftImageRight(target) 
-			this.focusImage() }],
+	shiftImageLeft: ['Edit|Sort|Image/Shift image left',
+		...shiftHorizontally(-1)],
+	shiftImageRight: ['Edit|Sort|Image/Shift image right',
+		...shiftHorizontally(1)],
 	shiftImageToTop: ['Edit|Image/Shift image to top ribbon',
 		...shiftToEdge(0)],
 	shiftImageToBottom: ['Edit|Image/Shift image to bottom ribbon',
@@ -1267,17 +1283,9 @@ core.ImageGridFeatures.Feature({
 			'shiftImageTo',
 			'shiftImageUp',
 			'shiftImageDown',
-			'shiftImageLeft',
-			'shiftImageRight',
 			'shiftImageToBase',
 		], 
 			function(){ this.shiftImage.apply(this, [].slice(arguments, 1))}],
-		// horizontal shifting...
-		[[
-			'shiftImageLeft',
-			'shiftImageRight',
-		], 
-			function(){ this.shiftImageOrder.apply(this, [].slice(arguments, 1))}],
 		['shiftImageTo.pre',
 			function(a){
 				var i = this.data.getImageOrder(a)

@@ -635,10 +635,6 @@ module.Sort = core.ImageGridFeatures.Feature({
 	actions: SortActions,
 
 	handlers: [
-		['shiftImageRight shiftImageLeft',
-			function(){
-				this.data.sort_method = 'Manual' }],
-
 		// maintain .sort_order and .sort_cache separately from .data in
 		// the store...
 		['prepareIndexForWrite',
@@ -684,7 +680,9 @@ module.Sort = core.ImageGridFeatures.Feature({
 		// 			is whether a saved mode can be edited or just saved or
 		// 			updated...
 		['shiftImageOrder',
-			function(){ this.markChanged('sort_order', ['Manual']) }],
+			function(){
+				this.data.sort_method = 'Manual'
+				this.markChanged('sort_order', ['Manual']) }],
 
 		['saveOrder', 
 			function(_, title){ this.markChanged('sort_order', [title || 'Manual']) }],
