@@ -1,79 +1,115 @@
-name: Viewer build 
-
+name: Viewer build
 
 on:
+  pull_request:
   workflow_dispatch:
-
-  # XXX this gets any push -- the pattern does not work???...
-  #push:
-  #  branches: [ "master" ]
-  #  tags: v**  
-
   release:
     types: [published]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: viewer-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-
   build:
-
-    strategy:
-      matrix:
-        # XXX the mac build is broken for now -- running blind as I do 
-        #     not have a mac to test on, but I will at least fix the 
-        #     build...
-        #os: [ ubuntu-latest, windows-latest, macos-latest ]
-        os: [ ubuntu-latest, windows-latest ]
-        #os: [ macos-latest ]
-
+    name: Build and test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
 
     defaults:
       run:
         shell: bash
-        working-directory: ./Viewer
+        working-directory: Viewer
 
     steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-node@v6
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: Viewer/package-lock.json
 
+      - name: Install packaging tools on Windows
+        if: runner.os == 'Windows'
+        run: choco install make wget zip -y --no-progress
 
-    - name: Windows-specific
-      if: ${{ matrix.os == 'windows-latest' }}
-      run: |
-        choco install wget zip
+      - name: Install packaging tools on macOS
+        if: runner.os == 'macOS'
+        run: command -v wget || brew install wget
 
-    - name: Ubuntu-specific
-      if: ${{ matrix.os == 'ubuntu-latest' }}
-      run: |
-        # fixes an issue when running npx sandboxing...
-        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Install locked dependencies and run tests
+        run: |
+          npm ci
+          make dev
+          npm test
+          node ig.js --version
+          git diff --exit-code -- package.json package-lock.json
 
-    - name: MacOS-specific
-      if: ${{ matrix.os == 'macos-latest' }}
-      run: |
-        brew install gnu-sed zip
+      - name: Build and check the distribution
+        run: |
+          make dist
+          archive=(dist/*.zip)
+          test "${#archive[@]}" = 1
+          unpack=$(mktemp -d)
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            ditto -x -k "$archive" "$unpack"
+            app="$unpack/ImageGrid.Viewer.app"
+            codesign --verify --deep --strict "$app"
+            resources="$app/Contents/Resources"
+          else
+            unzip -q "$archive" -d "$unpack"
+            test -f "$unpack/ig" || test -f "$unpack/ig.exe"
+            resources="$unpack/resources"
+          fi
+          test -s "$resources/app.asar"
+          test -d "$resources/app.asar.unpacked/node_modules/@img"
+          test ! -f "$resources/default_app.asar"
 
-        echo PATH="$HOMEBREW_PREFIX/opt/zip/bin:$PATH" >> $GITHUB_ENV
+      - name: Upload the downloadable ZIP
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          path: Viewer/dist/*.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
 
+      - name: Link the archive and record its digest
+        env:
+          URL: ${{ steps.upload.outputs.artifact-url }}
+          DIGEST: ${{ steps.upload.outputs.artifact-digest }}
+        run: |
+          echo "[Download for $RUNNER_OS ($RUNNER_ARCH)]($URL)" >> "$GITHUB_STEP_SUMMARY"
+          echo "SHA-256 \`$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
 
-    #- name: Env
-    #  run: |
-    #    echo "VERSION=$(make version)" >> $GITHUB_ENV
-
-
-    - name: Pre-Build
-      run: make clean-all dev
-
-    - name: Build
-      run: make dist
-
-    - name: Release
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: |
-        # XXX need to create if this does not exist...
-        #gh release create release-latest -t "TEST" 
-        gh release upload release-latest ./dist/*
-
-
+  attach-to-release:
+    if: github.event_name == 'release' && github.event.action == 'published'
+    needs: build
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '*.zip'
+          path: dist
+          merge-multiple: true
+          skip-decompress: true
+      - name: Attach verified archives to this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          archives=(dist/*.zip)
+          test "${#archives[@]}" = 3
+          (cd dist && sha256sum *.zip > SHA256SUMS)
+          gh release upload "$RELEASE_TAG" "${archives[@]}" dist/SHA256SUMS --repo "$GITHUB_REPOSITORY"
