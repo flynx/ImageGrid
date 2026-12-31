@@ -27,72 +27,55 @@ module.DragAndDrop = core.ImageGridFeatures.Feature({
 	],
 
 	handlers: [
-		// XXX add type/handler registry -- might be a good idea to add 
-		// 		an action attribute/handler...
-		// XXX would be nice to load a directory tree as ribbons...
-		// XXX HACK-ish...
 		['start', function(){
 			var that = this
+			var viewer = this.ribbons.viewer[0]
+			var webUtils = this.runtime.electron && requirejs('electron').webUtils
+			this.__stopDrop && this.__stopDrop()
+
 			function handleDrop(evt){
-				event.stopPropagation()
-				event.preventDefault()
-
-				var files = event.dataTransfer.files
-				var lst = {}
-				var paths = []
-
-				// files is a FileList of File objects. List some properties.
-				var output = []
-				for (var i = 0, f; f = files[i]; i++) {
-					// only images...
-					if (!f.type.match('image.*')) {
-						continue }
-
-					if(f.path){
-						paths.push(f.path)
-
-					} else {
-						// XXX get the metadata...
-						lst[f.name] = {}
-
-						var reader = new FileReader()
-
-						reader.onload = (function(f){
-							return function(e){
-								// update the data and reload...
-								var gid = lst[f.name].gid
-								that.images[gid].path = e.target.result
-								that.ribbons.updateImage(gid)
-							} })(f)
-
-						reader.readAsDataURL(f) } }
-
-				if(paths.length > 0){
-					that.loadURLs(paths)
-
-				} else {
-					that.loadURLs(Object.keys(lst))
-
-					// add the generated stuff to the list -- this will help us id the 
-					// images when they are loaded later...
-					that.images
-						.forEach(function(gid, img){
-							lst[img.path].gid = gid
-							img.name = img.path
-								.split('.')
-								.slice(0, -1)
-								.join('.') }) } }
-			function handleDragOver(evt) {
 				evt.stopPropagation()
 				evt.preventDefault()
-				// Explicitly show this is a copy...
+				var files = Array.from(evt.dataTransfer.files)
+					.filter(function(file){ return file.type.startsWith('image/') })
+				if(!files.length){
+					return }
+
+				// Electron returns an empty path for in-memory files. Associate
+				// FileReader results by position so duplicate names stay distinct.
+				var paths = files.map(function(file){
+					return webUtils ? webUtils.getPathForFile(file) : file.path })
+				that.loadURLs(files.map(function(file, i){
+					return paths[i] || file.name }))
+				var images = that.images
+				var ids = images.keys()
+				files.forEach(function(file, i){
+					if(paths[i]){
+						return }
+					var gid = ids[i]
+					var reader = new FileReader()
+					reader.onload = function(){
+						if(that.images === images && images[gid]){
+							images[gid].path = reader.result
+							that.ribbons.updateImage(gid) } }
+					reader.onerror = function(){
+						console.error('Cannot read dropped image:', file.name, reader.error) }
+					reader.readAsDataURL(file) }) }
+
+			function handleDragOver(evt){
+				evt.stopPropagation()
+				evt.preventDefault()
 				evt.dataTransfer.dropEffect = 'copy' }
 
-			// handle drop events...
-			this.ribbons.viewer[0]
-				.addEventListener('dragover', handleDragOver, false);
-			this.ribbons.viewer[0]
-				.addEventListener('drop', handleDrop, false) }] ],
+			viewer.addEventListener('dragover', handleDragOver)
+			viewer.addEventListener('drop', handleDrop)
+			this.__stopDrop = function(){
+				viewer.removeEventListener('dragover', handleDragOver)
+				viewer.removeEventListener('drop', handleDrop) } }],
+		['stop', function(){
+			this.__stopDrop && this.__stopDrop()
+			delete this.__stopDrop }],
+	],
 })
 
 
