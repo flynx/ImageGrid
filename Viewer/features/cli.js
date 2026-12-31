@@ -441,10 +441,6 @@ var CLIActions = actions.Actions({
 							console.log(p) }
 						resolve() }) }) }],
 
-	// XXX check if index exists:
-	// 			yes: warn + stup
-	// 			no: create
-	// 		...add -f/-force flag...
 	// XXX metadata caching and preview creation are not in sync, can 
 	// 		this be a problem???
 	// 		...if not, add a note...
@@ -479,7 +475,7 @@ var CLIActions = actions.Actions({
 			name: '@init',
 			arg: 'PATH',
 		}},
-		function(path, options){
+		async function(path, options){
 			this.setupFeatures()
 
 			// get mode...
@@ -493,6 +489,12 @@ var CLIActions = actions.Actions({
 					: process.cwd())
 			options = options || {}
 
+			// Archive imports call init on every pass. Reuse an existing edit,
+			// and never let a recursive search pick a different card to update.
+			if(await file.hasIndex(path, this.config['index-dir'])){
+				mode = 'update'
+			} else if(mode == 'update'){
+				throw new Error('No index in '+ path +'. Run init in the photo directory first.') }
 			var index = this
 			// A fresh CLI process has no active index. Load the previous edit
 			// before scanning the directory, and leave the manual order intact.
@@ -501,6 +503,8 @@ var CLIActions = actions.Actions({
 					: index.loadIndex(path).then(function(){
 						return index.loadNewImages(path) }))
 				.then(async function(added){
+					if(mode == 'create' && !index.data.order.length){
+						throw new Error('No images found in '+ path) }
 					if(mode == 'update' && added && !added.length){
 						return }
 					index.markChanged('all')

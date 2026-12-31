@@ -2120,8 +2120,8 @@ var FileSystemWriterActions = actions.Actions({
 					//path, 
 					full_path,
 					index.date,
-					this.config['index-filename-template'], 
-					logger)
+					this.config['index-filename-template'],
+					logger, location.load == 'loadImages')
 				// set hidden file attribute on Windows...
 				.then(function(){
 					;(process.platform == 'win32' 
@@ -2131,10 +2131,13 @@ var FileSystemWriterActions = actions.Actions({
 				.then(function(){
 					// An older completion must not mark later edits as saved,
 					// or move a different session back to this save date.
-					if(that.location !== location || that.__save_token !== token
-							|| that.__index_revision !== revision){
+					if(that.location !== location || that.__save_token !== token){
 						index.stale = true
 					} else {
+						// A first save still establishes the index when a later
+						// edit is dirty. The next save can safely append to it.
+						if(that.__index_revision !== revision){
+							index.stale = true }
 						location.load = 'loadIndex'
 						location.from = index.date
 						location.loaded = location.loaded || [path] }

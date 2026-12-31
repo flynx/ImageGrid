@@ -6,6 +6,8 @@ The hidden `.ImageGrid` folder holds your edit history, including ribbon order, 
 
 Use **File → Save** (Ctrl+S) and wait for the save to finish before closing the window or ejecting a drive. If you made more edits during the save, save again. If a save fails, keep the window open, check free space, permissions and the drive connection, then retry. **File → Save with comment…** helps you find a particular edit later.
 
+When a folder already has an index, use **Load index** to resume editing. A fresh **Load images** scan cannot replace a saved selection. Use **Export index** to keep an alternative edit in a new folder.
+
 The Viewer asks before discarding an edited selection on close. Changing folders and switching history entries can replace the active selection. Save first.
 
 Use one writer at a time, including the command line. Older versions timestamp saves to the second. New saves include milliseconds. If you switch back to an older version, work on a copy or wait until the next second before saving. An older save made in the same second can sort before its own starting point.
@@ -54,7 +56,7 @@ node ig.js info="$copy"
 node ig.js repair="$copy" --ro
 ```
 
-`--ro` reports proposed repairs without saving them. Review missing paths carefully. Running `repair` without `--ro` can remove references and save the changes. It cannot reconstruct missing files. Use `init` only for an unindexed folder. To add new photos to an existing index or export resized images to a fresh destination, run the appropriate command.
+`--ro` reports proposed repairs without saving them. Review missing paths carefully. Running `repair` without `--ro` can remove references and save the changes. It cannot reconstruct missing files. Use `init` for a new folder. Repeating `init` on an existing index runs an incremental update and preserves earlier edits. Both commands operate on the specified photo folder. Run them separately for each card. To add new photos to an existing index or export resized images to a fresh destination, run the appropriate command.
 
 ```sh
 node ig.js --no-progress update="$copy"

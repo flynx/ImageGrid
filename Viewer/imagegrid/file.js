@@ -198,6 +198,19 @@ function unfinishedSaveError(path, date){
 	return new Error('Unfinished save '+ date +' in '+ path
 		+'. Open an earlier save and export it to a new folder.') }
 
+// A previews-only directory can exist before a first save. Treat existing
+// index files as authoritative even if this build cannot read their format.
+function hasSnapshot(entries){
+	return entries.some(entry => !entry.name.startsWith('.') && entry.name.endsWith('.json')) }
+
+module.hasIndex = async function(path, index_dir=INDEX_DIR){
+	try {
+		return hasSnapshot(await fse.readdir(pathlib.join(path, index_dir), {withFileTypes:true}))
+	} catch(err){
+		if(err.code == 'ENOENT'){
+			return false }
+		throw err } }
+
 // Read a literal index directory. Glob streams may silently skip a directory
 // on a read error or treat brackets in a photographer's path as a pattern.
 async function indexFiles(path, from_date, history=false){
@@ -649,7 +662,7 @@ module.saveTimestamp = function(){
 // created by this call may be rolled back, never an older snapshot.
 var writeIndex =
 module.writeIndex =
-async function(json, path, date, filename_tpl, logger){
+async function(json, path, date, filename_tpl, logger, createOnly=false){
 	logger = logger && logger.push('Index')
 	path = util.normalizePath(path)
 	filename_tpl = filename_tpl || FILENAME
@@ -663,7 +676,11 @@ async function(json, path, date, filename_tpl, logger){
 	var published = []
 	try {
 		await ensureDir(path)
-		var pending = await unfinishedSave(path, await fse.readdir(path, {withFileTypes: true}))
+		var entries = await fse.readdir(path, {withFileTypes: true})
+		if(createOnly && hasSnapshot(entries)){
+			throw new Error('An index already exists in '+ path
+				+'. Use Load index to resume the edit or Export index to a new folder.') }
+		var pending = await unfinishedSave(path, entries)
 		if(pending){
 			throw unfinishedSaveError(path, pending) }
 		logger && logger.emit('path', path)
