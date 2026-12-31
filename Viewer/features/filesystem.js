@@ -845,10 +845,9 @@ var FileSystemLoaderActions = actions.Actions({
 						.map(function(action){
 							return context[action]() }))
 				.then(function(res){
-					res.flat().length > 0
-						&& context.saveIndex() 
-					// XXX BUG?: this is not returned by the action for some reason...
-					return res }) }],
+					return res.flat().length > 0 ?
+						context.saveIndex().then(function(){ return res })
+						: res }) }],
 
 	// XXX might be a good idea to also search for previews here...
 	// XXX is this different from .removeMissingImages(..)???
@@ -1428,18 +1427,13 @@ module.FileSystemSaveHistory = core.ImageGridFeatures.Feature({
 				var that = this
 				var comments = this.comments && this.comments.save
 
-				if(comments && comments.current){
-					res
-						.then(function(res){
-							comments[that.location.from] = comments.current
-							delete comments.current
-
-							return res
-						})
-				}
-
-				// drop unsaved changes...
-				delete this.unsaved_index
+				var current = comments && comments.current
+				res.then(function(index){
+					if(current && comments.current == current){
+						comments[index.date] = current
+						delete comments.current }
+					delete that.unsaved_index
+				}, function(){})
 			}],
 
 		// merge save comments...
@@ -1641,13 +1635,6 @@ module.FileSystemSaveHistoryUI = core.ImageGridFeatures.Feature({
 	],
 
 	actions: FileSystemSaveHistoryUIActions,
-
-	handlers: [
-		['saveIndex',
-			function(res){
-				delete this.unsaved_index
-			}],
-	]
 })
 
 
@@ -2068,12 +2055,14 @@ var FileSystemWriterActions = actions.Actions({
 
 			// merged index... (XXX)
 			if(path instanceof Array){
-				console.error('saving to merged indexes not yet supported...')
-				return }
+				return Promise.reject(new Error(
+					'Cannot save to several source indexes. Use Export index to create a separate copy.')) }
 
 			// no path given -> local save...
 			if(path == null && this.location.load != 'loadIndex'){
 				path = this.location.path }
+			if(!path){
+				return Promise.reject(new Error('No index path selected.')) }
 
 			// resolve relative paths...
 			if(/^(\.\.?[\\\/]|[^\\\/])/.test(path) 
@@ -2110,7 +2099,8 @@ var FileSystemWriterActions = actions.Actions({
 				.then(function(){
 					location.load = 'loadIndex'
 					location.from = index.date
-					//return location
+					index.path = path
+					index.load = location.load
 					return index }) }],
 
 	// XXX add name conflict resolution strategies (pattern)...
@@ -2658,8 +2648,8 @@ module.FileSystemWriter = core.ImageGridFeatures.Feature({
 					var that = this
 					res.then(function(){
 						// XXX should be done for all things that save...
-						that.saved()
-						that.markChanged('none') }) } }],
+						that.saved && that.saved()
+						that.markChanged('none') }, function(){}) } }],
 	],
 })
 
@@ -2831,9 +2821,17 @@ var FileSystemWriterUIActions = actions.Actions({
 			launching .exportIndexDialog(..)
 		`,
 		function(){ 
-			this.location.path ? 
-				this.saveIndex() 
-				: this.exportIndexDialog() }],
+			if(!this.location.path){
+				return this.exportIndexDialog() }
+			var saving = this.saveIndex()
+			// Keyboard shortcuts do not await actions. Keep the original
+			// rejected promise available to programmatic callers as well.
+			saving.catch(function(err){
+				var message = 'Could not save index.\n' + err.message
+				typeof(window) != 'undefined' && window.alert ?
+					window.alert(message)
+					: console.error(message) })
+			return saving }],
 	// XXX should this be a UI action???
 	// 		...at this point this depends on .saveIndexHere(..), thus 
 	// 		it is here...

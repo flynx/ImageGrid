@@ -744,17 +744,12 @@ function(json, path, date, filename_tpl, logger){
 		|| FILENAME
 	// XXX for some reason this gets the unpatched node.js Date, so we 
 	// 		get the patched date explicitly...
-	date = date 
-		|| window.Date.timeStamp()
+	date = date || Date.timeStamp()
 
 	var files = []
 
 	// build the path if it does not exist...
 	return ensureDir(path)
-		.catch(function(err){
-			logger 
-				&& logger.emit('error', err)
-			console.error(err) })
 		.then(function(){
 			logger 
 				&& logger.emit('path', path)
@@ -786,16 +781,15 @@ function(json, path, date, filename_tpl, logger){
 									&& logger.emit('queued', file)
 
 								return writeFile(file, data, 'utf8')
-									.catch(function(err){
-										logger 
-											&& logger.emit('error', err)
-										console.error(err) })
 									.then(function(){
 										logger 
 											&& logger.emit('written', file) }) }) }))
 				.then(function(){
 					logger 
-						&& logger.emit('done', files) }) }) }
+					&& logger.emit('done', files) }) })
+		.catch(function(err){
+			logger && logger.emit('error', err)
+			throw err }) }
 
 
 

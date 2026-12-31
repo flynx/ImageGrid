@@ -532,7 +532,7 @@ module.URLHistoryFSWriter = core.ImageGridFeatures.Feature({
 							that.pushURLToHistory(l.path, l.load)
 						}
 					}
-				})
+				}, function(){})
 			}], 
 	],
 })
