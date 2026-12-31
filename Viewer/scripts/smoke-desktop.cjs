@@ -284,6 +284,30 @@ async function checkCropUndo(page, viewer){
 	},state.dir)
 	assert.deepEqual(layout,[[state.a],[state.b,state.c]])
 	console.log('Verified crop, move, uncrop, undo, save and reopen')
+
+	// A ribbon move records a ribbon ID instead of individual positions.
+	// Leaving that crop must also invalidate the inverse ribbon command.
+	await viewer.evaluate(async ({b,c,dir}) => {
+		ig.shiftImageDown(c)
+		ig.focusImage(b)
+		await ig.saveIndex()
+		await ig.loadIndex(dir)
+		ig.focusImage(b)
+	}, state)
+	await page.keyboard.press('Shift+F2')
+	await viewer.waitForFunction(() => ig.cropped && ig.data.ribbon_order.length === 2)
+	await page.keyboard.press('Alt+PageUp')
+	await viewer.waitForFunction(b => ig.data.getImages(ig.data.ribbon_order[0])[0] === b, state.b)
+	await page.keyboard.press('Escape')
+	await viewer.waitForFunction(() => !ig.cropped && ig.data.ribbon_order.length === 3)
+	await page.keyboard.press('u')
+	const after = await viewer.evaluate(async dir => {
+		await ig.saveIndex()
+		await ig.loadIndex(dir)
+		return ig.data.ribbon_order.map(r => ig.data.getImages(r))
+	},state.dir)
+	assert.deepEqual(after,[[state.a],[state.b],[state.c]])
+	console.log('Verified ribbon undo after closing a crop')
 }
 
 // Use real disk-backed File objects so webUtils.getPathForFile goes through

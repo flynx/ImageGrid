@@ -835,6 +835,11 @@ core.ImageGridFeatures.Feature({
 // A crop has its own ribbon positions. Its journal must never replay
 // those positions on the parent view, even if the image IDs match.
 var editViews = new WeakMap()
+function inEditView(entry){
+	if(!editViews.has(entry)){
+		editViews.set(entry, new WeakRef(this.data)) }
+	return editViews.get(entry).deref() === this.data }
+
 var undoVerticalShift = {
 	nestedUndo: 'drop',
 	undoable: function(entry){
@@ -924,8 +929,8 @@ var shiftRibbonBy = function(offset, inverse){
 	return [{
 		mode: offset < 0 ? 'prevRibbon' : 'nextRibbon',
 		undoable: function(entry){
-			if(entry.ribbon != null){
-				return true }
+			if(!inEditView.call(this, entry)){ return false }
+			if(entry.ribbon != null){ return true }
 			entry.ribbon = this.data.getRibbon(entry.args[0])
 			return entry.ribbon != null && this.data.getRibbon(entry.ribbon, offset) != null },
 		undo: function(entry){
@@ -952,9 +957,8 @@ var shiftToEdge = function(edge){
 		mode: function(target){
 			return !canMove(this.data, target) && 'disabled' },
 		undoable: function(entry){
-			return !!entry.sources
-				|| (canMove(this.data, entry.args[0])
-					&& undoVerticalShift.undoable.call(this, entry)) },
+			return (entry.sources || canMove(this.data, entry.args[0]))
+				&& undoVerticalShift.undoable.call(this, entry) },
 	}, function(target){
 		if(!canMove(this.data, target)){
 			return }
@@ -985,8 +989,8 @@ actions.Actions({
 
 	setBaseRibbon: ['Edit|Ribbon/Set base ribbon', {
 		undoable: function(entry){
-			if(entry.base != null){
-				return true }
+			if(!inEditView.call(this, entry)){ return false }
+			if(entry.base != null){ return true }
 			entry.base = this.base
 			var ribbon = this.data.getRibbon(entry.args[0])
 			return ribbon != null && ribbon != entry.base },
@@ -1033,7 +1037,7 @@ actions.Actions({
 	// XXX revise...
 	// XXX undo...
 	shiftImageTo: ['- Edit|Sort|Image/',
-		{undo: function(a){ this.shiftImageTo(a.args[1], a.args[0]) }},
+		{undoable: inEditView, undo: function(a){ this.shiftImageTo(a.args[1], a.args[0]) }},
 		function(target, to, mode){ 
 			this.data.shiftImage(target, to, mode) }],
 	
@@ -1121,10 +1125,10 @@ actions.Actions({
 
 	
 	reverseImages: ['Edit|Sort/Reverse image order',
-		{undo: 'reverseImages'},
+		{undoable: inEditView, undo: 'reverseImages'},
 		function(){ this.data.reverseImages() }],
 	reverseRibbons: ['Ribbon|Edit|Sort/Reverse ribbon order',
-		{undo: 'reverseRibbons'},
+		{undoable: inEditView, undo: 'reverseRibbons'},
 		function(){ this.data.reverseRibbons() }],
 
 	// complex operations...
@@ -1556,8 +1560,7 @@ module.CropActions = actions.Actions({
 			instance use .clone().crop(..)
 		`,
 		{undo: 'uncrop',
-			getUndoState: function(entry){
-				editViews.set(entry, new WeakRef(this.data)) }},
+			getUndoState: inEditView},
 		function(list, flatten){ 
 			list = list || this.data.getImages()
 			// gid list attr...
@@ -1778,6 +1781,7 @@ module.CropActions = actions.Actions({
 				a = a instanceof Array ? a : [a]
 				d.args[0] = a.filter(function(g){
 					return !this.data.getImage(g, 'loaded') }.bind(this)) },
+			undoable: inEditView,
 			undo: 'removeFromCrop',
 		},
 		function(gids, ribbon, reference, mode){
@@ -1806,6 +1810,7 @@ module.CropActions = actions.Actions({
 		`,
 		{
 			mode: 'uncrop',
+			undoable: inEditView,
 			getUndoState: function(d){
 				d.placements = this.data.getImagePositions(d.args[0]) },
 			undo: function(d){ 

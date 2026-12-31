@@ -290,3 +290,42 @@ test('undo restores the separate origins of images moved together', () => {
 	ig.undo()
 	assert.deepEqual(state(ig), before)
 })
+
+for(const action of ['shiftRibbonUp','setBaseRibbon','reverseRibbons','reverseImages']){
+	for(const replay of ['undo','redo']){
+		test(replay+' after closing a crop cannot apply '+action+' to the main archive',()=>{
+			const ig = threeRibbons()
+			ig.data.setBase('e')
+			const main = state(ig)
+			ig.cropOutRibbonsBelow()
+			const crop = state(ig)
+			if(action==='setBaseRibbon'){ ig.focusImage('a') }
+			ig[action]()
+			assert.notDeepEqual(state(ig),crop)
+			if(replay==='redo'){ ig.undo() }
+			ig.uncrop()
+			ig[replay]()
+			assert.deepEqual(ribbons(ig),main.ribbons)
+			assert.deepEqual(ig.data.order,main.order)
+			assert.equal(ig.data.getRibbonOrder('base'),main.base)
+		})
+	}
+}
+
+test('closing a nested crop retains undo and redo for its parent ribbon move',()=>{
+	const ig = threeRibbons()
+	const before = ribbons(ig)
+	ig.crop(ig.data.order)
+	ig.shiftRibbonUp()
+	const moved = ribbons(ig)
+	assert.notDeepEqual(moved,before)
+	ig.crop(ig.data.order)
+	ig.reverseRibbons()
+	ig.uncrop()
+	ig.undo()
+	assert.deepEqual(ribbons(ig),before)
+	ig.redo()
+	assert.deepEqual(ribbons(ig),moved)
+	ig.uncrop()
+	assert.deepEqual(ribbons(ig),before)
+})
