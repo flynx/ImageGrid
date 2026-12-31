@@ -129,8 +129,27 @@ test('late metadata replies do not redraw a closed dialog or a replacement index
 		} else if(action == 'replace'){
 			ctx.images.a = {}
 		}
-		await Promise.resolve()
+		await new Promise(resolve => setImmediate(resolve))
 		assert.equal(client.updateMetadata.mock.callCount(), action == 'success' ? 1 : 0)
 		assert.equal(client.update.mock.callCount(), action == 'failure' ? 1 : 0)
 	}
+})
+
+test('the metadata dialog waits for individual background queue results', async t => {
+	const {MetadataFSUI} = load('features/metadata')
+	const show = MetadataFSUI.handlers.find(([name]) => name == 'showMetadata.pre')[1]
+	let finish
+	const pending = new Promise(resolve => { finish = resolve })
+	const client = {close(){}, wait(){}, updateMetadata: t.mock.fn()}
+	const ctx = {
+		data: Data.fromArray(['a']),
+		images: {a: {}},
+		readMetadata: () => Promise.resolve([pending]),
+	}
+	show.call(ctx)(client)
+	await new Promise(resolve => setImmediate(resolve))
+	assert.equal(client.updateMetadata.mock.callCount(), 0)
+	finish()
+	await new Promise(resolve => setImmediate(resolve))
+	assert.equal(client.updateMetadata.mock.callCount(), 1)
 })

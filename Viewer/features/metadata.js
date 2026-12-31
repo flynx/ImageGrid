@@ -751,9 +751,12 @@ module.MetadataFSUI = core.ImageGridFeatures.Feature({
 							if(!closed && that.images && that.images[gid] === img){
 								client[method]() } }
 
-						reader.then(
-							function(){ refresh('updateMetadata') },
-							function(){ refresh('update') }) } }],
+						// The queue can empty before its final reads finish.
+						reader
+							.then(results => Promise.all(results || []))
+							.then(
+								function(){ refresh('updateMetadata') },
+								function(){ refresh('update') }) } }],
 
 		// reload view when .ratingToRibbons('in-place') is called...
 		['ratingToRibbons',
