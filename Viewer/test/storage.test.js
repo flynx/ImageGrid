@@ -10,6 +10,7 @@ const {Data} = load('imagegrid/data')
 const {Images} = load('imagegrid/images')
 const file = load('imagegrid/file')
 load('features/location')
+load('features/history')
 load('features/recover')
 load('features/tags')
 load('features/filesystem')
@@ -73,4 +74,58 @@ test('saving a merged index requires a separate target', async t => {
 	await assert.rejects(ig.saveIndex(), /Export index/)
 	assert.deepEqual(await fs.readdir(dir), [])
 	assert.equal(ig.changes, true)
+})
+
+async function saveParts(dir, files){
+	await fs.mkdir(dir, {recursive: true})
+	for(const [name, data] of Object.entries(files)){
+		await fs.writeFile(path.join(dir, name), data)
+	}
+}
+
+const base = date + '-images.json'
+const update = '20260102000000-images-diff.json'
+const last = '20260103000000-images-diff.json'
+
+for(const broken of [base, update, last]){
+	test('a damaged ' + broken + ' aborts the entire nested load with its path', async t => {
+		const dir = await tempDir(t)
+		await saveParts(dir + '/left/.ImageGrid', {[base]: '{"a":1}'})
+		await saveParts(dir + '/right/.ImageGrid', {
+			[base]: '{"b":1}', [update]: '{"b":2}', [last]: '{"b":3}', [broken]: '{',
+		})
+		const ig = grid(dir)
+		const original = ig.data.json()
+		await assert.rejects(ig.loadLocation(dir), err => {
+			assert.ok(err instanceof SyntaxError)
+			assert.equal(path.basename(err.path), broken)
+			assert.ok(err.message.includes(broken))
+			return true
+		})
+		assert.deepEqual(ig.data.json(), original)
+		assert.equal(ig.changes, true)
+	})
+}
+
+test('open a historical snapshot before the bad delta and replay valid diffs in order', async t => {
+	const dir = await tempDir(t) + '/[holiday] shoot'
+	const index = dir + '/.ImageGrid'
+	await saveParts(index, {[base]: '{"a":1}', [update]: '{"b":2}', [last]: '{'})
+	const data = await file.loadIndex(dir, null, '20260102000000')
+	assert.deepEqual(data[dir].images, {a:1, b:2})
+	await fs.writeFile(index + '/' + last, '{"a":3}')
+	assert.deepEqual((await file.loadIndex(dir))[dir].images, {a:3, b:2})
+	assert.equal(Object.keys(await file.loadSaveHistoryList(index)).length, 3)
+})
+
+test('empty directories and inaccessible index files cannot replace the active index', async t => {
+	const dir = await tempDir(t)
+	const index = dir + '/.ImageGrid'
+	await fs.mkdir(index)
+	const ig = grid(dir)
+	const original = ig.data.json()
+	await assert.rejects(ig.loadIndex(dir), /No usable index/)
+	await fs.mkdir(index + '/' + base)
+	await assert.rejects(ig.loadIndex(dir), {code: 'EISDIR'})
+	assert.deepEqual(ig.data.json(), original)
 })

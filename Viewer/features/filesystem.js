@@ -296,30 +296,8 @@ var FileSystemLoaderActions = actions.Actions({
 				.then(function(res){
 					var force_full_save = false
 
-					// skip nested paths...
-					// XXX make this optional...
-					var skipped = new Set()
-					var paths = Object.keys(res)
-					// no indexes found...
-					if(paths.length == 0){
-						logger && logger.emit('error: no index in', path)
-						return Promise.reject('no index in: '+ path) }
-					paths
-						.forEach(function(p){
-							// already removed...
-							if(skipped.has(p) >= 0){
-								return }
-							paths
-								// get all paths that fully contain p...
-								.filter(function(o){
-									return o != p 
-										&& o.indexOf(p) == 0 })
-								// drop all nested (longer) paths...
-								.forEach(function(e){
-									skipped.add(e)
-									delete res[e] }) })
-					// keep only the valid paths...
-					paths = Object.keys(res).sort()
+					// file.getIndexes already removes nested directories.
+					var paths = Object.keys(res).sort()
 
 					var index
 					var base_path
@@ -374,6 +352,8 @@ var FileSystemLoaderActions = actions.Actions({
 
 						loaded.push(k) }
 
+					if(!index){
+						throw new Error('No usable index in '+ path) }
 					logger && logger.emit('load index', index)
 
 
@@ -1028,7 +1008,9 @@ module.FileSystemLoader = core.ImageGridFeatures.Feature({
 							that.data.version_updated ?
 								that.markChanged('all') 
 								: that.markChanged('none') },
-						function(){}) } }],
+						function(err){
+							if(typeof(window) != 'undefined' && window.alert){
+								window.alert('Could not open index.\n' + (err.message || err)) } }) } }],
 		// mark everything changed when loading images...
 		['loadImages',
 			function(res){
@@ -1367,14 +1349,14 @@ var FileSystemSaveHistoryActions = actions.Actions({
 	loadSaveHistoryList: ['- File/',
 		function(path){
 			var index_dir = this.config['index-dir']
-			path = path || this.location.loaded
+			path = path || this.location.loaded || this.location.path
 			path = path instanceof Array ? path : [path]
 
 			var res = {}
 			return Promise
-				.all(this.location.loaded
+				.all(path
 					.map(function(path){
-						return file.loadSaveHistoryList(path +'/'+ index_dir)
+						return file.loadSaveHistoryList(path +'/'+ index_dir, index_dir)
 							.then(function(data){
 								res[path] = data }) }))
 				.then(function(){
@@ -1445,7 +1427,7 @@ module.FileSystemSaveHistory = core.ImageGridFeatures.Feature({
 					// NOTE: if we loaded just one index the comments 
 					// 		are already loaded and we do not need to do
 					// 		anything...
-					if(that.location.loaded.length > 1){
+					if(that.location.loaded && that.location.loaded.length > 1){
 						var comments = that.comments
 						var raw = comments.raw
 
@@ -1457,7 +1439,7 @@ module.FileSystemSaveHistory = core.ImageGridFeatures.Feature({
 							})
 						})
 					}
-				})
+				}, function(){})
 			}],
 	]
 })
@@ -1540,8 +1522,9 @@ var FileSystemSaveHistoryUIActions = actions.Actions({
 
 				that.loadSaveHistoryList()
 					.catch(function(err){
-						// XXX
 						console.error(err)
+						make('Could not read save history', {disabled: true})
+						return {}
 					})
 					.then(function(data){
 						var list = []
@@ -1600,7 +1583,9 @@ var FileSystemSaveHistoryUIActions = actions.Actions({
 												// NOTE: the original 'current'
 												// 		comment is saved to
 												// 		.unsaved_index
-												delete that.comments.save.current }) })
+												if(that.comments && that.comments.save){
+													delete that.comments.save.current }
+											}, function(){}) })
 									// mark the current loaded position...
 									.addClass(d == from ? 'selected highlighted' : '') })
 
@@ -1643,18 +1628,15 @@ module.FileSystemSaveHistoryUI = core.ImageGridFeatures.Feature({
 // URL History...
 
 var pushToHistory = function(action, to_top, checker){
-	return [action, 
-		function(_, path){ 
+	return [action,
+		function(res, path){
+			var that = this
 			path = util.normalizePath(path)
-			if(path){
-				this.pushURLToHistory(
-					path, 
-					action, 
-					checker || 'checkPath') 
-			}
-			if(to_top){
-				this.setTopURLHistory(path)
-			}
+			if(path && that.pushURLToHistory){
+				res.then(function(){
+					that.pushURLToHistory(path, action, checker || 'checkPath')
+					to_top && that.setTopURLHistory(path)
+				}, function(){}) }
 		}] }
 
 var FileSystemURLHistory = 

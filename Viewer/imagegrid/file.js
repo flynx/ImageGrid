@@ -102,7 +102,7 @@ module.gGlob = function(){
 var listIndexes =
 module.listIndexes = 
 function(base, index_dir){
-	return gGlob(base +'/**/'+ (index_dir || INDEX_DIR), {strict: false}) }
+	return gGlob((fse.existsSync(base) ? glob.escape(base) : base) +'/**/'+ (index_dir || INDEX_DIR), {strict: false}) }
 
 
 // NOTE: this is similar to listIndexes(..) but will return a promise and
@@ -166,10 +166,22 @@ var writeFile = denodeify(fse.writeFile)
 var ensureDir = denodeify(fse.ensureDir)
 
 
-// XXX handle errors...
-function loadJSON(path){
-	return loadFile(util.normalizePath(path))
-		.then(JSON.parse) }
+// Read a literal index directory. Glob streams may silently skip a directory
+// on a read error or treat brackets in a photographer's path as a pattern.
+async function indexFiles(path){
+	var names = await fse.readdir(path)
+	return names
+		.filter(function(name){ return !name.startsWith('.') && name.endsWith('.json') })
+		.map(function(name){ return path +'/'+ name }) }
+
+async function loadJSON(path){
+	var data = await loadFile(util.normalizePath(path))
+	try {
+		return JSON.parse(data)
+	} catch(err){
+		err.path = path
+		err.message = path +': '+ err.message
+		throw err } }
 
 
 // Format:
@@ -319,63 +331,27 @@ function(list, from_date, logger){
 // NOTE: this will include the full history. this is different to what
 // 		groupByKeyword(..) does.
 //
-// XXX handle errors....
 var loadSaveHistoryList =
 module.loadSaveHistoryList =
-function(path, index_dir, logger){
-	logger = logger 
-		&& logger.push('Save history')
-
+async function(path, index_dir, logger){
+	logger = logger && logger.push('Save history')
 	path = util.normalizePath(path)
-	index_dir = index_dir 
-		|| INDEX_DIR
+	index_dir = index_dir || INDEX_DIR
 
-	return new Promise(function(resolve, reject){
-		// direct index...
-		if(pathlib.basename(path) == index_dir){
-			var files = []
-			listJSON(path)
-				// XXX handle errors...
-				.on('error', function(err){
-					logger 
-						&& logger.emit('error', err)
-					console.error(err) })
-				.on('data', function(path){
-					files.push(path) })
-				.on('end', function(){
-					var data = groupByDate(files)
-					// XXX should we mark the root timestamp in any way???
-					if('root' in data 
-							&& data.root.length > 0){
-						// XXX handle stat error...
-						data[fse.statSync(data.root[0]).birthtime.getTimeStamp()] = data.root
-						delete data.root }
-					resolve(data) })
-		// need to locate indexes...
-		} else {
-			var res = {}
-			getIndexes(path, index_dir, logger)
-				.catch(function(err){
-					logger 
-						&& logger.emit('error', err)
-					console.error(err) })
-				.then(function(paths){
-					// start loading...
-					return Promise
-						.all(paths.map(function(p){
-							p = util.normalizePath(p)
-							//var path = pathlib.normalize(p +'/'+ index_dir) 
-							var path = util.normalizePath(p +'/'+ index_dir) 
-							return loadSaveHistoryList(path, index_dir)
-								.then(function(obj){ 
-									// NOTE: considering that all the paths within
-									// 		the index are relative to the preview 
-									// 		dir (the parent dir to the index root)
-									// 		we do not need to include the index 
-									// 		itself in the base path...
-									res[p] = obj }) })) })
-				.then(function(){ 
-					resolve(res) }) } }) }
+	if(pathlib.basename(path) == index_dir){
+		var data = groupByDate(await indexFiles(path))
+		if(data.root && data.root.length){
+			var stat = await fse.stat(data.root[0])
+			data[stat.birthtime.getTimeStamp()] = data.root
+			delete data.root }
+		return data }
+
+	var res = {}
+	var paths = await getIndexes(path, index_dir, logger)
+	await Promise.all(paths.map(async function(p){
+		p = util.normalizePath(p)
+		res[p] = await loadSaveHistoryList(p +'/'+ index_dir, index_dir) }))
+	return res }
 
 
 
@@ -468,7 +444,7 @@ function(path, index_dir, logger){
 // XXX do a task version...
 var loadIndex =
 module.loadIndex = 
-function(path, index_dir, from_date, logger){
+async function(path, index_dir, from_date, logger){
 	logger = logger 
 		&& logger.push('Index')
 
@@ -489,141 +465,40 @@ function(path, index_dir, from_date, logger){
 		: (index_dir 
 			|| INDEX_DIR)
 
-	// XXX should this be interactive (a-la EventEmitter) or as it is now 
-	// 		return the whole thing as a block (Promise)...
-	// 		NOTE: one way to do this is use the logger, it will get
-	// 				each index data on an index event
-	return new Promise(function(resolve, reject){
-		// prepare the index_dir and path....
-		// NOTE: index_dir can be more than a single directory...
-		var i = index_dir 
-			&& util.normalizePath(index_dir).split(/[\\\/]/g)
-		var p = util.normalizePath(path).split(/[\\\/]/g).slice(-i.length)
+	try {
+		// An explicit path may also be a collection or comments directory.
+		if(!index_dir || path == index_dir || path.endsWith('/'+ index_dir)){
+			logger && logger.emit('path', path)
+			var files = await indexFiles(path)
+			var index = groupByKeyword(files, from_date, logger)
+			var data = {}
+			await Promise.all(Object.keys(index).map(async function(keyword){
+				// Read in parallel, apply in chronological order. A bad delta
+				// invalidates the entire result, including later deltas.
+				var names = index[keyword].slice().reverse()
+				var parts = await Promise.all(names.map(loadJSON))
+				var base = parts[0]
+				logger && logger.emit('loaded', keyword, names[0])
+				for(var i = 1; i < parts.length; i++){
+					Object.assign(base, parts[i])
+					logger && logger.emit('loaded', keyword+'-diff', names[i]) }
+				data[keyword] = base }))
+			logger && logger.emit('index', path, data)
+			return { [path]: data } }
 
-		var explicit_index_dir = !index_dir 
-			|| (i
-				.filter(function(e, j){ 
-					return e == p[j] })
-				.length == i.length)
+		var paths = fse.existsSync(path +'/'+ index_dir) ?
+			[path] : await getIndexes(path, index_dir, logger)
+		var res = {}
+		await Promise.all(paths.map(async function(p){
+			p = util.normalizePath(p)
+			var dir = p +'/'+ index_dir
+			var loaded = await loadIndex(dir, index_dir, from_date, logger)
+			res[p] = loaded[dir] }))
+		return res
+	} catch(err){
+		logger && logger.emit('error', err)
+		throw err } }
 
-		// we've got an index...
-		// XXX do we need to check if it's a dir???
-		if(explicit_index_dir){
-			logger 
-				&& logger.emit('path', path)
-
-			var files = []
-			listJSON(path)
-				// XXX handle errors...
-				.on('error', function(err){
-					logger 
-						&& logger.emit('error', err)
-					console.error(err) })
-				.on('data', function(path){
-					files.push(path)})
-				.on('end', function(){
-					var res = {}
-					var index = groupByKeyword(files, from_date, logger)
-					// load...
-					Promise
-						.all(Object.keys(index).map(function(keyword){
-							// get relevant paths...
-							var diffs = index[keyword]
-							var latest = diffs.splice(-1)[0]
-
-							// XXX not sure about this...
-							if(keyword == '__dates'){
-								res.__dates = index.__dates
-								return true }
-							if(keyword == '__date'){
-								res.__date = index.__date
-								return true }
-
-							// NOTE: so far I really do not like how nested and
-							// 		unreadable the Promise/Deferred code becomes
-							// 		even with a small rise in complexity...
-							// 		...for example, the following code is quite
-							// 		simple, but does not look the part.
-							//
-							// 		Maybe it's a style thing...
-
-							// load latest...
-							return loadJSON(latest)
-								.then(function(data){
-									logger && logger.emit('loaded', keyword, latest)
-
-									var loading = {}
-									// handle diffs...
-									return Promise
-										// load diffs...
-										.all(diffs.map(function(p){
-											return loadJSON(p)
-												// XXX handle errors...
-												// XXX we should abort loading this index...
-												.catch(function(err){
-													logger && logger.emit('error', err)
-													console.error(err) })
-												.then(function(json){
-													// NOTE: we can't merge here
-													// 		as the files can be
-													// 		read in arbitrary order...
-													loading[p] = json }) }))
-										// merge diffs...
-										.then(function(){
-											diffs
-												.reverse()
-												.forEach(function(p){
-													var json = loading[p]
-													for(var n in json){
-														data[n] = json[n] }
-													logger 
-														&& logger.emit('loaded', keyword+'-diff', p) })
-											res[keyword] = data }) }) }))
-						.then(function(){
-							logger 
-								&& logger.emit('index', path, res)
-							var d = {}
-							d[path] = res
-							resolve(d) }) })
-		// no explicit index given -- find all in sub tree...
-		} else {
-			var res = {}
-			// special case: root index...
-			if(fse.existsSync(path +'/'+ index_dir)){
-				var n = path +'/'+ index_dir
-
-				return loadIndex(n, index_dir, from_date, logger) 
-					.then(function(obj){ 
-						// NOTE: considering that all the paths within
-						// 		the index are relative to the preview 
-						// 		dir (the parent dir to the index root)
-						// 		we do not need to include the index 
-						// 		itself in the base path...
-						res[path] = obj[n] 
-						resolve(res) }) }
-			// full search...
-			getIndexes(path, index_dir, logger)
-				.catch(function(err){
-					logger && logger.emit('error', err)
-					console.error(err) })
-				.then(function(paths){
-					// start loading...
-					Promise
-						.all(paths.map(function(p){
-							p = util.normalizePath(p)
-							//var path = pathlib.normalize(p +'/'+ index_dir) 
-							var path = util.normalizePath(p +'/'+ index_dir) 
-							return loadIndex(path, index_dir, from_date, logger) 
-								.then(function(obj){ 
-									// NOTE: considering that all the paths within
-									// 		the index are relative to the preview 
-									// 		dir (the parent dir to the index root)
-									// 		we do not need to include the index 
-									// 		itself in the base path...
-									res[p] = obj[path] }) }))
-						.then(function(){ 
-							resolve(res) }) }) } }) }
- 
 
 // get/populate the previews...
 //

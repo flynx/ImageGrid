@@ -123,7 +123,7 @@ var LocationActions = actions.Actions({
 			// got a path -> load using current location data...
 			if(typeof(location) == typeof('str')){
 				location = {
-					path: path,
+					path: location,
 					load: (this.__location && this.__location.load) 
 						|| this.config['default-load-method'],
 					current: this.current,
@@ -160,7 +160,7 @@ var LocationActions = actions.Actions({
 					var that = this
 					res.then(function(){
 						that.current = cur
-					})
+					}, function(){})
 
 				} else {
 					this.current = cur

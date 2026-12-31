@@ -135,28 +135,33 @@ var FileSystemCommentsActions = actions.Actions({
 			logger = logger && logger.push('Load comments')
 
 			var that = this
-			var loaded = this.location.loaded
+			var loaded = this.location.loaded || [this.location.path]
 
 			// prepare empty comments...
 			// XXX should we reset or just merge???
-			this.comments = { raw: {} }
+			var comments = this.comments = { raw: {} }
 
 			return Promise.all(loaded.map(function(path){
 				var comments_dir = that.config['index-dir'] +'/comments'
 
 				return file.loadIndex(path +'/'+ comments_dir, false, date, logger)
+					.catch(function(err){
+						// An index with no comments has no comments directory.
+						if(err.code == 'ENOENT' && err.syscall == 'scandir'){
+							return {} }
+						throw err })
 					.then(function(res){
 						var c = res[path +'/'+ comments_dir]
 
 						// no comments present...
-						if(c == null){
+						if(c == null || that.comments !== comments){
 							return res }
 
 						// if we have no sub-indexes just load the 
 						// comments as-is...
 						if(loaded.length == 1){
 							that.comments = JSON.parse(JSON.stringify(c))
-							that.comments.raw = {path: c}
+							that.comments.raw = { [path]: c }
 
 						// sub-indexes -> let the client merge their stuff...
 						} else {
@@ -187,10 +192,14 @@ module.FileSystemComments = core.ImageGridFeatures.Feature({
 
 				res.then(
 					function(){
+						var location = that.location
+						var read = function(){
+							if(that.location === location){
+								Promise.resolve(that.loadComments(null, location.from))
+									.catch(function(err){ console.error(err) }) } }
 						delay < 0 ?
-							that.loadComments()
-							: setTimeout(function(){
-								that.loadComments() }, delay || 0) },
+							read()
+							: setTimeout(read, delay || 0) },
 					function(){}) }],
 	],
 })
