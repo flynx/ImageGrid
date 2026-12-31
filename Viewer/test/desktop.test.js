@@ -1,6 +1,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const {EventEmitter} = require('node:events')
+const {spawnSync} = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 const vm = require('node:vm')
@@ -155,4 +156,33 @@ test('unplugging a monitor recovers offscreen windows and respects fullscreen an
 	viewer.full = false
 	viewer.emit('leave-full-screen')
 	assert.equal(viewer.bounds.x,0)
+})
+
+test('desktop architecture restrictions do not block make help or CLI targets', t => {
+	const make = target => spawnSync('make', ['-n', 'ARCH=armv7l', target], {
+		cwd: path.resolve(__dirname, '..'), encoding: 'utf8',
+	})
+	const help = make('help')
+	if(help.error?.code === 'ENOENT'){ return t.skip('make is not installed') }
+	assert.equal(help.status, 0, help.stderr)
+	const cli = make('devel-cli')
+	assert.equal(cli.status, 0, cli.stderr)
+	const dist = make('dist')
+	assert.notEqual(dist.status, 0)
+	assert.match(dist.stderr, /Electron 45 desktop builds require a 64-bit target/)
+})
+
+test('help links keep their destinations without inline scripts', () => {
+	const load = require('../cfg/requirejs')(require, path.resolve(__dirname, '..')).requirejs
+	load.define('version', [], () => ({version:'test'}))
+	const widgets = load('features/ui-widgets')
+	for(const [html,kind,target] of [
+		[widgets.action2lnk('showDoc'), 'action', 'showDoc'],
+		[widgets.feature2lnk('ui-introspection'), 'feature', 'ui-introspection'],
+		[widgets.doc2html(' .shiftImageUp()'), 'action', 'shiftImageUp'],
+	]){
+		assert.doesNotMatch(html, /onclick=/i)
+		assert.match(html, new RegExp('data-help="'+ kind +'"'))
+		assert.equal(JSON.parse(decodeURIComponent(html.match(/data-target="([^"]+)"/)[1])), target)
+	}
 })

@@ -1825,17 +1825,34 @@ module.Editor = core.ImageGridFeatures.Feature({
 
 /*********************************************************************/
 
-// XXX do not use the global ig for link click handling...
+// Keep links usable in the isolated desktop UI, where inline handlers
+// are blocked and page scripts have no global ImageGrid instance.
+function helpLink(kind, target, html){
+	var value = encodeURIComponent(JSON.stringify(target))
+	return `<a href="#" data-help="${kind}" data-target="${value}">${html}</a>` }
+
+function helpDialog(viewer){
+	return $('<div class="help-dialog">')
+		.on('click', 'a[data-help]', function(event){
+			event.preventDefault()
+			var target = JSON.parse(decodeURIComponent(this.dataset.target))
+			// Only dispatch help actions. Arrays disambiguate action names
+			// that also name a UI container.
+			switch(this.dataset.help){
+				case 'action': return viewer.showDoc([target])
+				case 'feature': return viewer.showFeatureDoc(target)
+				case 'code': return viewer.showCode([target])
+			} }) }
+
 var action2lnk =
 module.action2lnk =
 function(action){
-   return `<a href="#" onclick="ig.showDoc('${action}')">${action}</a>` }
+	return helpLink('action', action, js2html(String(action))) }
 
-// XXX do not use the global ig for link click handling...
 var feature2lnk =
 module.feature2lnk =
 function(tag){
-   return `<a href="#" onclick="ig.showFeatureDoc('${tag}')">${tag}</a>` }
+	return helpLink('feature', tag, js2html(String(tag))) }
 
 // XXX needs more cleanup...
 var features2lnk =
@@ -1873,7 +1890,6 @@ function(doc, skip_linking){
 		.replace(/NOTE:/g, '<b>NOTE:</b>')
 		.replace(/XXX/g, '<span class="warning">XXX</span>') }
 	
-// XXX do not use the global ig for link click handling...
 var doc2html =
 module.doc2html =
 function(doc, skip_linking){
@@ -1884,7 +1900,7 @@ function(doc, skip_linking){
 			function(match, a, b, c){
 				return (skip_linking == '*' || skip_linking.indexOf(c) >= 0) ?
 					`${a}<i>${b}</i>`
-					: `${a}<a href="#" onclick="ig.showDoc('${c}')">${b}</a>` }) }
+					: a + helpLink('action', c, b) }) }
 
 
 var UIIntrospectionActions = actions.Actions({
@@ -1921,8 +1937,7 @@ var UIIntrospectionActions = actions.Actions({
 
 			var doc = this.getDoc(actions)
 
-			var res = $('<div>')
-				.addClass('help-dialog')
+			var res = helpDialog(this)
 
 			actions.forEach(function(action){
 				var toggler = that.isToggler(action)
@@ -1936,6 +1951,7 @@ var UIIntrospectionActions = actions.Actions({
 						.html(
 							// features...
 							'Features: ' + that.getHandlerSourceTags(action)
+								.filter(Boolean)
 								.map(feature2lnk)
 								.join(', ')
 							// toggler states...
@@ -1946,9 +1962,7 @@ var UIIntrospectionActions = actions.Actions({
 					// parse the action doc...
 					.append($('<pre>')
 						.html(doc2html(doc[action][1] || '', [action]))) 
-					// NOTE: we are quoting action in an array here to prevent
-					// 		dialog actions from messing up the call...
-					.append($(`<a href="#" onclick="ig.showCode(['${action}'])">code...</a>`)) )
+					.append(helpLink('code', action, 'code...')) )
 			})
 
 			return res
@@ -1966,8 +1980,7 @@ var UIIntrospectionActions = actions.Actions({
 			var features = this.features.FeatureSet.features 
 					|| this.features.features 
 					|| []
-			return $('<div>')
-				.addClass('help-dialog')
+			return helpDialog(this)
 				.append($('<div class="action">')
 					.append($('<pre>')
 						//.text(this.getHandlerDocStr(action))) )
@@ -1982,8 +1995,7 @@ var UIIntrospectionActions = actions.Actions({
 
 			var that = this
 			var featureset = this.features.FeatureSet
-			var res = $('<div>')
-				.addClass('help-dialog')
+			var res = helpDialog(this)
 
 			var tag2lnk = function(tag){
 				return tag != '-'? feature2lnk(tag) : '-' }
@@ -2025,8 +2037,8 @@ var UIIntrospectionActions = actions.Actions({
 									if(tag == '-'){
 										return tag
 									}
-									var tags = featureset.getExclusive(tag)[tag].join('\', \'')
-									return `<a href="#" onclick="ig.showFeatureDoc(['${tags}'])">${tag}</a>`
+									var tags = featureset.getExclusive(tag)[tag]
+									return helpLink('feature', tags, js2html(tag))
 								})
 								.join(', ')))
 					.append($('<div>')

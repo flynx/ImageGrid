@@ -222,6 +222,7 @@ async function test(){
 		await checkCropUndo(page, viewer)
 		if(Number(process.env.IG_SOAK_SECONDS)>0){
 			await soak(page, viewer, home, result.dir, Number(process.env.IG_SOAK_SECONDS)) }
+		await checkHelpLinks(page, viewer)
 		console.log('Desktop package verified on', process.platform, process.arch)
 	} finally {
 		// Do not strand a failed test behind the intercepted cancel response.
@@ -229,6 +230,20 @@ async function test(){
 		await app?.close()
 		clearTimeout(timeout)
 		fs.rmSync(home, {recursive: true, force: true, maxRetries: 5}) }
+}
+
+// Follow the links as a user would. Opening each dialog directly in the
+// preload would miss broken inline handlers on the isolated desktop page.
+async function checkHelpLinks(page, viewer){
+	await viewer.evaluate(() => { ig.showDoc(['shiftImageUp']) })
+	const help = page.locator('.help-dialog')
+	await help.locator('.doc a').filter({hasText:/^edit$/}).click({timeout:5000})
+	await help.locator('.feature a').filter({hasText:/^shiftImageUp$/}).first().click({timeout:5000})
+	await help.locator('.doc a').filter({hasText:'code...'}).last().click({timeout:5000})
+	const code = help.locator('.action:not(.doc) pre')
+	await code.waitFor({state:'visible', timeout:5000})
+	assert.match(await code.textContent(), /shiftImageUp/)
+	console.log('Verified feature, action and code links in Help')
 }
 
 // Intercept writes in the isolated renderer so local runs leave the

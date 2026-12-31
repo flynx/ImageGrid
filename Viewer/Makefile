@@ -245,8 +245,11 @@ TARGET_OS ?= $(shell node -p "process.platform")
 ARCH ?= $(shell node -p "process.arch")
 NW_OS ?= $(patsubst darwin,osx,$(patsubst win32,win,$(TARGET_OS)))
 
+# The desktop runtime has a narrower target list than the CLI and web UI.
+ifneq ($(filter all dist test-dist run electron-%,$(MAKECMDGOALS)),)
 ifneq ($(filter ia32 x86 arm armv7l,$(ARCH)),)
 $(error Electron 45 desktop builds require a 64-bit target)
+endif
 endif
 
 
