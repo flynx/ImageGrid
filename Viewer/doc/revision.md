@@ -109,6 +109,8 @@ The [packaged test](../scripts/smoke-desktop.cjs) asserts isolation in the page,
 
 ## Archive checks
 
+[Portable commands](../../Archive/README.md#using-the-packaged-viewer) share implementation with the drive wrappers. The [package probe](../scripts/check-archive.cjs) runs a real copy, receipt verification and JPEG index creation with an isolated PATH. It checks both the copied bytes and the original. The [CLI tests](../test/archive-cli.test.js) also cover two cards with the same filename. These scenarios run on Windows alongside macOS and Linux. Older shell-specific fixtures still require a Unix environment.
+
 The [updated templates](../../Archive/README.md) travel with each drive. Existing drives keep their old scripts. Keep a backup and test the complete new set together in a fresh work directory.
 
 | Scenario | Result |

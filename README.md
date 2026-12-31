@@ -81,7 +81,7 @@ make run
 
 For a list of CLI commands, run `node ig.js -h` from `Viewer/`. The Help menu in the app includes **Action help**.
 
-The [Viewer](Viewer/) contains the Electron app and the `ig` command line. The separate [archive scripts](Archive/) import cards and generate RAW previews. They verify card contents before processing and allocate separate names for conflicting previews. Try a copy first and keep the original cards until you have checked your backup. For a tour of the code, start with the [project layout](Viewer/doc/PROJECT-LAYOUT) and the [ribbon data model](Viewer/imagegrid/data.js).
+The [Viewer](Viewer/) contains the Electron app and the `ig` command line. The [archive commands](Archive/README.md#using-the-packaged-viewer) run directly from the desktop ZIP. Try `ig archive --help` or `.\ig.exe archive --help` on Windows. Copying, verification and camera JPEG indexing work without Bash. RAW extraction uses ExifTool. The import commands verify card contents before processing and allocate separate names for conflicting previews. Try a copy first and keep the original cards until you have checked your backup. For a tour of the code, start with the [project layout](Viewer/doc/PROJECT-LAYOUT) and the [ribbon data model](Viewer/imagegrid/data.js).
 
 ## Photographs
 
