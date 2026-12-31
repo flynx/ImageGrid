@@ -47,6 +47,8 @@ if(typeof(process) != 'undefined'){
 
 //---------------------------------------------------------------------
 
+var metadataReads = new WeakMap()
+
 var normalizeOrientation =
 module.normalizeOrientation =
 function(orientation){
@@ -859,7 +861,11 @@ var SharpActions = actions.Actions({
 					return }
 
 				// XXX handle/report errors...
-				return sharp(that.getImagePath(gid))
+				// The load queue and visible ribbons can request the same
+				// photo many times before the first decoder finishes.
+				if(!force && metadataReads.has(img)){
+					return metadataReads.get(img) }
+				var reading = sharp(path)
 					.metadata()
 					.then(function(metadata){
 						// A late read belongs only to the original record. An
@@ -875,28 +881,15 @@ var SharpActions = actions.Actions({
 						;(force || img.flipped == null)
 							&& (img.flipped = o.flipped)
 
-						// mark metadata as partially read...
-						// NOTE: this will intentionally overwrite the 
-						// 		previous reader mark/mode...
-						img.metadata =
-							Object.assign(
-								img.metadata || {}, 
-								{ 
+						// A full read (including sidecar overrides) can finish
+						// while Sharp is decoding the orientation.
+						if(force || img.metadata?.ImageGridMetadata !== 'full'){
+							var exif = metadata.exif && exifReader(metadata.exif)
+							img.metadata = Object.assign(img.metadata || {},
+								exif && exifReader2exiftool(exif, metadata.xmp), {
 									ImageGridMetadataReader: 'sharp/exif-reader/ImageGrid',
-									// mark metadata as partial read...
-									// NOTE: partial metadata will get reread by 
-									// 		the metadata feature upon request...
-									ImageGridMetadata: 'partial', 
-								})
-
-						// read the metadata...
-						// XXX this can err on some images, need to handle this...
-						var exif = metadata.exif 
-							&& exifReader(metadata.exif) 
-						exif
-							&& Object.assign(
-								img.metadata, 
-								exifReader2exiftool(exif, metadata.xmp))
+									ImageGridMetadata: 'partial',
+								}) }
 
 						// if image too large, generate preview(s)...
 						// XXX EXPERIMENTAL...
@@ -913,12 +906,18 @@ var SharpActions = actions.Actions({
 									base_path,
 									logger) }
 
-						that.markChanged
-							&& that.markChanged('images', [gid])
+						if(!force && that.queueCachedImage){
+							that.queueCachedImage(gid)
+						} else {
+							that.markChanged && that.markChanged('images', [gid]) }
 						that.ribbons
 							&& that.ribbons.updateImage(gid) 
 
-						return gid }) })],
+						return gid })
+				if(force){ return reading }
+				var task = reading.finally(() => metadataReads.delete(img))
+				metadataReads.set(img, task)
+				return task })],
 	cacheAllMetadata: ['- Sharp/Image/',
 		'cacheMetadata: "all" ...'],
 

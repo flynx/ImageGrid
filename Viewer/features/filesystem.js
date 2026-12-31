@@ -1929,7 +1929,18 @@ async function copyExport(from, to, logger){
 // Do not let a second Save invalidate an initial publication still in progress.
 var initialSaves = new WeakMap()
 
+// Automatic EXIF reads are reproducible cache entries, not user edits.
+// Include them on the next Save without invalidating a write in progress.
+var cachedImages = new WeakMap()
+
 var FileSystemWriterActions = actions.Actions({
+	queueCachedImage: ['- File/',
+		function(gid){
+			var pending = cachedImages.get(this.images)
+			if(!pending){
+				cachedImages.set(this.images, pending = new Map()) }
+			pending.set(gid, new WeakRef(this.images[gid])) }],
+
 	config: {
 
 		// main settings...
@@ -2306,7 +2317,13 @@ var FileSystemWriterActions = actions.Actions({
 						this.collectionPathLoader(title, state)))
 					if(this.location !== location){
 						throw new Error('Archive changed while restoring collections') } } }
+			var pendingCache = cachedImages.get(this.images)
+			var cached = pendingCache && new Map(pendingCache)
 			var index = this.prepareIndexForWrite(null, location.historic ? true : undefined)
+			if(cached && !index.index.images){
+				for(var [gid, ref] of cached){
+					if(index.raw.images?.[gid] && ref.deref() === this.images[gid]){
+						;(index.index['images-diff'] ??= {})[gid] = index.raw.images[gid] } } }
 			// Each section has its own history. Explicitly reset sections
 			// absent at the selected date, including local collection orders.
 			if(location.historic){
@@ -2351,6 +2368,10 @@ var FileSystemWriterActions = actions.Actions({
 							index.stale = true }
 						location.load = 'loadIndex'
 						location.from = index.date
+						// Keep cache results that arrived after this snapshot.
+						if(cached && path == location.path){
+							for(var [gid, ref] of cached){
+								if(pendingCache.get(gid) === ref){ pendingCache.delete(gid) } } }
 						delete location.historic
 						location.loaded = location.loaded || [path] }
 					index.path = path

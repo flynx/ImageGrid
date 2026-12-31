@@ -481,3 +481,68 @@ test('first save after a relative folder import stays beside the original', asyn
 	assert.equal((await file.loadIndex(dir))[dir].data.order.length, 1)
 	assert.equal(await fs.readFile(dir + '/one.jpg', 'utf8'), 'unchanged')
 })
+
+test('late EXIF after Save stays clean and joins the next successful snapshot', async t => {
+	const dir = await tempDir(t)
+	const ig = grid(dir)
+	const gid = ig.data.current
+	const sharp = require('sharp')
+	const photo = dir + '/one.jpg'
+	await sharp({create:{width:40,height:30,channels:3,background:'red'}})
+		.withMetadata({orientation:6}).jpeg().toFile(photo)
+	const cache = load('features/sharp').Sharp.actions.cacheMetadata.func
+	const original = sharp.prototype.metadata
+	const gate = Promise.withResolvers()
+	const reads = t.mock.method(sharp.prototype, 'metadata', async function(){
+		await gate.promise
+		return original.call(this)
+	})
+	const start = () => cache.call(ig, 'sync', gid)
+	const jobs = [start(), start(), start()]
+	ig.data.tag('pick', gid)
+	ig.markChanged('tags')
+	await ig.saveIndex()
+	gate.resolve()
+	await Promise.all(jobs)
+	assert.equal(ig.changes, false)
+	assert.equal(reads.mock.callCount(), 1)
+	assert.equal(ig.images[gid].orientation, 90)
+	const fail = t.mock.method(file, 'writeIndex', async () => { throw Error('disk full') })
+	await assert.rejects(ig.saveIndex(), /disk full/)
+	fail.mock.restore()
+	ig.data.tag('later', gid)
+	ig.markChanged('tags')
+	const next = await ig.saveIndex()
+	assert.equal(next.index['images-diff'][gid].orientation, 90)
+	const loaded = (await file.loadIndex(dir))[dir]
+	assert.equal(loaded.images[gid].metadata.ImageGridMetadata, 'partial')
+	assert.deepEqual(loaded.tags.tags.pick, [gid])
+	assert.deepEqual(loaded.tags.tags.later, [gid])
+	assert.ok(!(await ig.saveIndex()).index['images-diff'])
+})
+
+test('EXIF during Save cannot hide a later comment or overwrite richer metadata', async t => {
+	const dir = await tempDir(t)
+	const ig = grid(dir)
+	const gid = ig.data.current
+	const img = ig.images[gid]
+	const sharp = require('sharp')
+	const cache = load('features/sharp').Sharp.actions.cacheMetadata.func
+	const gate = Promise.withResolvers()
+	t.mock.method(sharp.prototype, 'metadata', () => gate.promise)
+	const job = cache.call(ig, 'sync', gid)
+	const saving = ig.saveIndex()
+	img.comment = 'Keep me'
+	img.orientation = 180
+	img.metadata = {ImageGridMetadata:'full', rating:5}
+	ig.markChanged('images', [gid])
+	gate.resolve({orientation:6})
+	await job
+	assert.equal((await saving).stale, true)
+	assert.ok(ig.changes)
+	await ig.saveIndex()
+	const saved = (await file.loadIndex(dir))[dir].images[gid]
+	assert.equal(saved.comment, 'Keep me')
+	assert.equal(saved.orientation, 180)
+	assert.deepEqual(saved.metadata, {ImageGridMetadata:'full', rating:5})
+})

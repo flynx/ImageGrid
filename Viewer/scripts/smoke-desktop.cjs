@@ -101,6 +101,21 @@ async function test(){
 			for(const color of ['red', 'green', 'blue']){
 				await sharp({create: {width: 320, height: 240, channels: 3, background: color}})
 					.jpeg().toFile(path.join(dir, color + '.jpg')) }
+			// Keep the initial EXIF reads in flight until the first keyboard
+			// save is on disk. A fast local disk used to hide this race.
+			const read = sharp.prototype.metadata
+			const gate = Promise.withResolvers()
+			let reads = 0
+			sharp.prototype.metadata = async function(...args){
+				reads++
+				await gate.promise
+				return read.apply(this, args) }
+			window.finishExif = async () => {
+				sharp.prototype.metadata = read
+				gate.resolve()
+				await Promise.all(await ig.cacheMetadata('all'))
+				delete window.finishExif
+				return reads }
 			await ig.loadImages(dir)
 			if(!ig.confirmClose()){
 				throw new Error('Unedited folders should close without prompting') }
@@ -136,7 +151,10 @@ async function test(){
 		await page.keyboard.press(modifier + '+s')
 		await viewer.waitForFunction(() => ig.changes === false && ig.location.from && !ig.modal,
 			null, {timeout: 10000})
-		console.log('Saved via', modifier + '+s')
+		assert.ok(await viewer.evaluate(() => window.finishExif()) > 0)
+		assert.equal(await viewer.evaluate(() => ig.changes), false,
+			'Background EXIF reads dirtied the completed keyboard save')
+		console.log('Saved via', modifier + '+s', 'with late EXIF reads')
 		const reopened = await viewer.evaluate(async ({dir, out, selected}) => {
 			const fs = requirejs('fs')
 			const sharp = requirejs('sharp')
