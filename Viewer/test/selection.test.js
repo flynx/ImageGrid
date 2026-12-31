@@ -819,3 +819,54 @@ for(const side of ['above','below']){
         assert.deepEqual(ribbonNames(check),expected)
     })
 }
+
+for(const side of ['above','below']){
+    for(const direction of ['Up','Down']){
+        test('vertical '+direction+' restores a deleted ribbon after importing '+side,async t=>{
+            const {ig,src}=await three(t)
+            const extra=path.dirname(src)+'/extra'
+            await jpeg(extra+'/04.jpg','green')
+            const first=ig.data.order[0]
+            ig[direction==='Down' ? 'shiftImageUp' : 'shiftImageDown'](first)
+            ig.focusImage(first)
+            const original=ig.data.ribbon_order.slice()
+            const before=ribbonNames(ig)
+            ig['shiftImage'+direction]()
+            assert.deepEqual(ribbonNames(ig),[['01','02','03']])
+            await ig.loadImagesAsRibbon(extra,side)
+            const imported=ig.data.ribbon_order.slice()
+            const expected=ribbonNames(ig)
+            const added=ig.data.ribbon_order.find(id=>!original.includes(id))
+            const restored=side==='above' ? [added,...original] : [...original,added]
+            for(let i=0;i<3;i++){
+                ig.undo()
+                assert.deepEqual(ribbonNames(ig),side==='above' ? [['04'],...before] : [...before,['04']])
+                assert.deepEqual(ig.data.ribbon_order,restored)
+                ig.redo()
+                assert.deepEqual(ribbonNames(ig),expected)
+                assert.deepEqual(ig.data.ribbon_order,imported)
+            }
+            const out=path.dirname(src)+'/output'
+            await ig.exportIndex({path:out})
+            const check=grid()
+            await check.loadIndex(out)
+            assert.deepEqual(ribbonNames(check),expected)
+        })
+    }
+}
+
+test('Redo skips an import between the source and destination ribbons',async t=>{
+    const {ig,src}=await three(t)
+    const extra=path.dirname(src)+'/extra'
+    await jpeg(extra+'/04.jpg','green')
+    const [first,second,third]=ig.data.order
+    ig.shiftImageUp(first)
+    ig.focusImage(third)
+    ig.shiftImageUp(second)
+    await ig.loadImagesAsRibbon(extra,'above')
+    assert.deepEqual(ribbonNames(ig),[['01','02'],['04'],['03']])
+    ig.undo()
+    assert.deepEqual(ribbonNames(ig),[['01'],['04'],['02','03']])
+    ig.redo()
+    assert.deepEqual(ribbonNames(ig),[['01','02'],['04'],['03']])
+})

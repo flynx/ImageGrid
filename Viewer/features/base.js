@@ -840,6 +840,25 @@ function inEditView(entry){
 		editViews.set(entry, new WeakRef(this.data)) }
 	return editViews.get(entry).deref() === this.data }
 
+// Reinsert missing rows next to their surviving neighbours, starting
+// at the destination. An imported row can sit on either side of it.
+function restoredRibbonOrder(data, entry, destination){
+	var layout = data.ribbon_order.slice()
+	var pivot = entry.ribbons.indexOf(destination)
+	if(pivot < 0){
+		// A move to a new row may have emptied its source as well.
+		var source = entry.sources[0][0]
+		pivot = entry.ribbons.indexOf(source)
+		if(!layout.includes(source)){
+			layout[layout.indexOf(destination)] = source } }
+	for(var step of [-1, 1]){
+		for(var i = pivot + step; i >= 0 && i < entry.ribbons.length; i += step){
+			var id = entry.ribbons[i]
+			if(!(id in data.ribbons)){
+				var anchor = layout.indexOf(entry.ribbons[i - step])
+				layout.splice(step < 0 ? anchor : anchor + 1, 0, id) } } }
+	return layout }
+
 var undoVerticalShift = {
 	nestedUndo: 'drop',
 	undoable: function(entry){
@@ -862,21 +881,38 @@ var undoVerticalShift = {
 		return entry.sources.length > 0 },
 	undo: function(entry){
 		var data = this.data
+		var destination = data.getRibbon(entry.sources[0][1][0])
+		// Redo must target the same row even if an import later becomes
+		// the next row or the new top/bottom of the stack.
+		if(!entry.positions){
+			entry.destination = destination
+			entry.destinationIndex = data.ribbon_order.indexOf(destination)
+			entry.destinationBase = data.base }
+
+		var layout = restoredRibbonOrder(data, entry, destination)
 		for(var [ribbon, images] of entry.sources){
 			data.placeImage(images, ribbon, 'keep') }
-		// placeImage may append restored rows or remove empty ones.
-		// Only restore the order of rows that belonged to this edit.
-		// Ribbons imported afterwards keep their slots.
-		var original = new Set(entry.ribbons)
-		var i = 0
 		for(var ribbon of entry.ribbons){
-			if(!(ribbon in data.ribbons)){
-				data.ribbons[ribbon] = []
-				data.ribbon_order.push(ribbon) } }
-		data.ribbon_order = data.ribbon_order.map(ribbon =>
-			original.has(ribbon) ? entry.ribbons[i++] : ribbon)
+			data.ribbons[ribbon] ??= [] }
+		data.ribbon_order = layout.filter(id => id in data.ribbons)
 		data.base = entry.base
 		this.shiftImage(entry.args[0] ?? entry.current)
+		this.reload && this.reload(true) },
+	replay: function(entry, run){
+		var data = this.data
+		if(!entry.destination || editViews.get(entry)?.deref() !== data){ return run() }
+		// Preserve IDs of newly created rows for later steps in a batch.
+		var original = new Set(entry.ribbons)
+		if(original.has(entry.destination) && data.ribbon_order.every(id => original.has(id))){
+			return run() }
+
+		// placeImage only uses the index when the move created a new row.
+		var images = entry.sources.flatMap(([, ids]) => ids)
+		data.placeImage(images, [entry.destination, entry.destinationIndex], 'keep')
+		data.base = entry.destinationBase
+		this.focusImage(entry.target)
+		this.shiftImage(entry.args[0] ?? entry.current)
+		this.journalPush(entry)
 		this.reload && this.reload(true) },
 }
 
