@@ -27,7 +27,11 @@ resources="$app/Contents/Resources"
 rm "$resources/default_app.asar"
 cp -R "$build/app.asar" "$build/app.asar.unpacked" "$resources/"
 
+# Electron uses the executable name to distinguish development launches
+# from installed applications when parsing command-line arguments.
+mv "$app/Contents/MacOS/Electron" "$app/Contents/MacOS/$name"
 plist="$app/Contents/Info.plist"
+plutil -replace CFBundleExecutable -string "$name" "$plist"
 plutil -replace CFBundleIdentifier -string io.github.flynx.ImageGrid "$plist"
 plutil -replace CFBundleName -string "$name" "$plist"
 plutil -replace CFBundleDisplayName -string "$name" "$plist"
@@ -47,7 +51,7 @@ codesign --verify --deep --strict "$app"
 
 case "$output" in
     "$build/"*.repack.zip)
-        ditto -c -k "$stage" "$work/distribution.zip"
+        ditto -c -k --norsrc --noextattr "$stage" "$work/distribution.zip"
         mv "$work/distribution.zip" "$output"
         ;;
     "$build/"*.unpacked)
