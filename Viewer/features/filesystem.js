@@ -1824,6 +1824,9 @@ async function copyExport(from, to, logger){
 
 
 // XXX rename: 'clean-target' -> 'merge-to-target'
+// Do not let a second Save invalidate an initial publication still in progress.
+var initialSaves = new WeakMap()
+
 var FileSystemWriterActions = actions.Actions({
 	config: {
 
@@ -2150,7 +2153,7 @@ var FileSystemWriterActions = actions.Actions({
 	// XXX BUG: after .loadImages(..) and without arguments this produces
 	// 		a result that is not loaded....
 	saveIndex: ['- File/',
-		function(path, logger){
+		async function(path, logger){
 			var that = this
 			// XXX get a logger...
 			logger = logger || this.logger
@@ -2186,15 +2189,30 @@ var FileSystemWriterActions = actions.Actions({
 			// NOTE: this will prevent us from overwriting the location
 			// 		after we have loaded something else...
 			var location = this.location
-			var index = this.prepareIndexForWrite()
+			while(initialSaves.has(location)){
+				await initialSaves.get(location)
+				if(this.location !== location){
+					throw new Error('Archive changed while waiting to save') } }
+
+			// A full restore must include unopened selections at the chosen
+			// date. Otherwise a newer collection can leak into the new tip.
+			if(location.from && (location.historic || this.changes === true)){
+				var pending = Object.entries(this.collections || {})
+					.filter(function([, state]){ return state?.path && !state.data })
+				if(pending.length){
+					await Promise.all(pending.map(([title, state]) =>
+						this.collectionPathLoader(title, state)))
+					if(this.location !== location){
+						throw new Error('Archive changed while restoring collections') } } }
+			var index = this.prepareIndexForWrite(null, location.historic ? true : undefined)
 			var revision = this.__index_revision
 			var token = this.__save_token = {}
 
 			var full_path = path +'/'+ this.config['index-dir']
 
 
-			return file.writeIndex(
-					index.index, 
+			var saving = file.writeIndex(
+					index.index,
 					// XXX should we check if index dir is present in path???
 					//path, 
 					full_path,
@@ -2222,10 +2240,18 @@ var FileSystemWriterActions = actions.Actions({
 							index.stale = true }
 						location.load = 'loadIndex'
 						location.from = index.date
+						delete location.historic
 						location.loaded = location.loaded || [path] }
 					index.path = path
 					index.load = 'loadIndex'
-					return index }) }],
+					return index })
+			if(location.load != 'loadImages'){
+				return saving }
+			initialSaves.set(location, saving)
+			try {
+				return await saving
+			} finally {
+				initialSaves.delete(location) } }],
 
 	// XXX add name conflict resolution strategies (pattern)...
 	// 		...use the same strategy as for .exportImages(..)

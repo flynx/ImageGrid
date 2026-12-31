@@ -222,3 +222,82 @@ test('absolute destinations cannot move the working directory or one of its pare
     } finally { process.chdir(previous) }
     assert.deepEqual(await fs.readdir(cwd), [])
 })
+
+async function histories(t) {
+    const { ig, dir } = await shoot(t, 2)
+    const [a, b] = ig.data.order
+    const first = '20250101000000'
+    const index = dir + '/.ImageGrid'
+    await file.writeIndex({
+        data: ig.data.json(), images: ig.images.json(),
+        collections: { x: { title: 'Best', count: 1 } },
+        'collections/x/data': Data.fromArray([a]).json(),
+    }, index, first)
+    await file.writeIndex({ data: ig.data.json(), 'collections/x/data': Data.fromArray([b]).json() }, index, '20250102000000')
+    return { dir, first, a, b }
+}
+
+test('06 | Full save of a historical revision must restore even an unopened collection', async t => {
+    const { dir, first, a } = await histories(t)
+    const ig = grid()
+    await ig.loadIndex(dir, first)
+    ig.markChanged('all')
+    ig.location.historic = true
+    await ig.saveIndex()
+    const fresh = grid()
+    await fresh.loadIndex(dir)
+    await fresh.loadCollection('Best', true)
+    assert.deepEqual(fresh.data.order, [a])
+})
+
+test('07 | A failed load must leave previously unopened collections accessible after recovery', async t => {
+    const { dir, b } = await histories(t)
+    const ig = grid()
+    await ig.loadIndex(dir)
+    ig.data.tag('pending', ig.current)
+    ig.markChanged('tags')
+    await assert.rejects(ig.loadOrRecover({ data: { version: '3.1', ribbons: {} } }))
+    assert.ok(ig.changes)
+    await ig.loadCollection('Best', true)
+    assert.deepEqual(ig.data.order, [b])
+})
+
+test('08 | A second Save during initial publication must not permanently block later saves', { timeout: 10000 }, async t => {
+    const { ig, dir } = await shoot(t, 1)
+    const fse = local('fs-extra')
+    const move = fse.move
+    const id = ig.current
+    let second
+    t.mock.method(fse, 'move', async function (src, dest, ...rest) {
+        const result = await move.call(fse, src, dest, ...rest)
+        if (!second && dest.endsWith('.json')) {
+            ig.data.tag('later', id)
+            ig.markChanged('tags')
+            second = ig.saveIndex()
+        }
+        return result
+    })
+    await ig.saveIndex()
+    assert.ok(second, 'Initial publication hook was not reached')
+    await second
+    assert.ok((await file.loadIndex(dir))[dir].tags.tags.later.includes(id))
+    await ig.saveIndex()
+    const fresh = grid()
+    await fresh.loadIndex(dir)
+    assert.ok(fresh.data.getTags(id).includes('later'))
+})
+
+test('historic save refuses to substitute a newer collection when the chosen data is missing', async t => {
+    const {dir, first} = await histories(t)
+    const ig = grid()
+    await ig.loadIndex(dir, first)
+    ig.markChanged('all')
+    ig.location.historic = true
+    const base = dir + '/.ImageGrid'
+    await fs.rename(base + '/collections/x/' + first + '-data.json', base + '/old.copy')
+    const before = await fs.readdir(base)
+    await assert.rejects(ig.saveIndex(), /Missing collection data/)
+    assert.deepEqual(await fs.readdir(base), before)
+    assert.ok(ig.changes)
+    assert.equal(ig.location.from, first)
+})

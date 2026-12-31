@@ -441,6 +441,9 @@ var CollectionActions = actions.Actions({
 			// Keep the interactive chaining API. CLI callers must await errors.
 			var loading = this.ensureCollection(collection)
 				.then(function(){
+					if(that.collections?.[collection] !== collection_data){
+						if(wait){ throw new Error('Collection changed while loading: '+ collection) }
+						return }
 					var data = collection_data.data
 
 					if(!data){
@@ -1165,6 +1168,9 @@ var CollectionActions = actions.Actions({
 				var s = res.collections[title] = { title: title }
 				if(state.gid){
 					s.gid = state.gid }
+				// An in-memory recovery snapshot must retain the lazy loader.
+				if(mode == 'full' && state.path){
+					s.path = state.path }
 				var data = ((mode == 'base' && state.crop_stack) ? 
 						(state.crop_stack[0] || state.data)
 						: state.data)
@@ -1207,6 +1213,7 @@ var CollectionActions = actions.Actions({
 			&& this.collectionUnloaded('*')
 		delete this.collections
 		delete this.__collection_order
+		delete this.__running_collection_ensure
 		delete this.location.collection }],
 
 
@@ -1597,7 +1604,7 @@ module.Collection = core.ImageGridFeatures.Feature({
 				if((full.length > 0 || partial.length > 0)
 						&& res.raw.collections){
 					// select the actual changed collection list...
-					changed = changes === true ? 
+					var changed = changes === true ?
 						Object.keys(res.raw.collections)
 						: (full).concat(partial)
 
@@ -2954,9 +2961,11 @@ var FileSystemCollectionActions = actions.Actions({
 
 					return file.loadIndex(path, false, that.location.from, logger)
 						.then(function(res){
-							// load the collection data...
-							that.collections[title].data = 
-								that.prepareIndexForLoad(res[path]).data }) })) }],
+							if(that.collections?.[title] !== state){
+								throw new Error('Collection changed while loading: '+ title) }
+							if(!res[path]?.data){
+								throw new Error('Missing collection data: '+ title) }
+							state.data = that.prepareIndexForLoad(res[path]).data }) })) }],
 
 	// XXX revise...
 	// XXX this should be generic... (???)
