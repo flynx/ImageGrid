@@ -172,6 +172,15 @@ var loadFile = denodeify(fse.readFile)
 var ensureDir = denodeify(fse.ensureDir)
 
 
+// FORMAT · keep the exact history key, including its precision. Converting
+// 17 digits to Number rounds adjacent saves together. Padding old IDs with
+// "000" would collide with a real save in the first millisecond.
+module.migrateSaveStamp = function(stamp){
+	if(typeof stamp == 'number' && !Number.isSafeInteger(stamp)){
+		throw new Error('Pass the exact save timestamp as a string') }
+	return stamp ? String(stamp) : stamp }
+
+
 // A crash can publish a collection or comment before the root files.
 // Only inspect subdirectories when there is a staging marker. Skip staging
 // itself, symlinks and unrelated hidden directories.
@@ -217,7 +226,7 @@ module.hasIndex = async function(path, index_dir=INDEX_DIR){
 // on a read error or treat brackets in a photographer's path as a pattern.
 async function indexFiles(path, from_date, history=false){
 	var entries = await fse.readdir(path, {withFileTypes: true})
-	var pending = await unfinishedSave(path, entries, from_date)
+	var pending = await unfinishedSave(path, entries, module.migrateSaveStamp(from_date))
 	if(pending && !history){
 		throw unfinishedSaveError(path, pending) }
 	return entries.map(e => e.name)
@@ -307,6 +316,7 @@ function(list, from_date, logger){
 	var queued = 0
 
 	var dates = groupByDate(list)
+	from_date = module.migrateSaveStamp(from_date)
 
 	Object.keys(dates)
 		.sort()
@@ -401,6 +411,19 @@ async function(path, index_dir, logger){
 		res[p] = await loadSaveHistoryList(p +'/'+ index_dir, index_dir) }))
 	return res }
 
+
+
+// FORMAT · older archives can start an optional sort map
+// with just a delta. Each named value replaces one complete sequence.
+// The caller selects the latest base and subsequent deltas, oldest first.
+// Leave the input and timestamp keys intact for earlier history views.
+module.migrateSortMap = function(parts){
+	var orders = new Map()
+	for(var part of parts){
+		for(var [title, sequence] of Object.entries(part)){
+			orders.set(title, sequence) } }
+	// A user-supplied title such as "__proto__" is also a literal key.
+	return Object.fromEntries(orders) }
 
 
 // Load index(s)...
@@ -536,10 +559,10 @@ async function(path, index_dir, from_date, logger){
 					for(var [i, part] of parts.entries()){
 						if(!part || typeof part != 'object' || Array.isArray(part)){
 							throw new Error('Expected an object in '+ names[i]) } } }
-				var base = parts[0]
+				var base = sortMap ? module.migrateSortMap(parts) : parts[0]
 				logger && logger.emit('loaded', keyword, names[0])
 				for(var i = 1; i < parts.length; i++){
-					Object.assign(base, parts[i])
+					if(!sortMap){ Object.assign(base, parts[i]) }
 					logger && logger.emit('loaded', keyword+'-diff', names[i]) }
 				data[keyword] = base }))
 			logger && logger.emit('index', path, data)
@@ -672,7 +695,7 @@ async function(json, path, date, filename_tpl, logger, options={}){
 	logger = logger && logger.push('Index')
 	path = util.normalizePath(path)
 	filename_tpl = filename_tpl || FILENAME
-	date = date || module.saveTimestamp()
+	date = module.migrateSaveStamp(date) || module.saveTimestamp()
 	if(/[\\/]/.test(date)){
 		throw new Error('Invalid save date: '+ date) }
 
