@@ -22,7 +22,7 @@ if(process.env.IMAGEGRID_DEBUG){
 
 /*********************************************************************/
 
-require('v8-compile-cache')
+require('node:module').enableCompileCache?.()
 // NOTE: importing this before require fixes several issues with lib/util 
 // 		conflicting with stuff...
 require('repl')

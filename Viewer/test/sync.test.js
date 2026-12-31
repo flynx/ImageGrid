@@ -123,3 +123,18 @@ test('repair drops broken references only, preserving live files and their marks
 	assert.deepEqual(await ig.checkIndexPaths(), [])
 	assert.equal(await fs.readFile(root + '/one.jpg', 'utf8'), 'unchanged')
 })
+
+test('literal card names containing brackets keep image stats and nested indexes', async t => {
+	const root = await tempDir(t)
+	const dir = root + '/[01] Фотографии'
+	const ig = await card(dir)
+	await fs.writeFile(dir + '/two.JPG', 'abcdef')
+	await fs.writeFile(dir + '/notes.txt', 'ignore')
+	await fs.mkdir(dir + '/.ImageGrid/80px')
+	await fs.writeFile(dir + '/.ImageGrid/80px/abc - two.jpg', 'preview')
+	const images = await ig.getImagesInPath(dir, true, true)
+	assert.deepEqual(images.keys().map(id => images[id].size).sort(), [6, 9])
+	assert.deepEqual(await file.getIndexes(dir), [dir + '/'])
+	const previews = await file.loadPreviews(dir + '/.ImageGrid')
+	assert.ok(previews[dir + '/.ImageGrid'].abc.preview['80px'].endsWith('two.jpg'))
+})

@@ -3,7 +3,8 @@
 const assert = require('node:assert/strict')
 const {execFileSync} = require('node:child_process')
 const path = require('node:path')
-const version = require('../package-lock.json').packages['node_modules/electron'].version
+const packages = require('../package-lock.json').packages
+const version = packages['node_modules/electron'].version
 
 // Check the cached upstream binary against the Electron package pinned by npm ci.
 async function checkElectron(archive){
@@ -49,7 +50,9 @@ function checkDistribution(archive){
 	const modules = resources + 'app.asar.unpacked/node_modules/'
 	requireEntry(modules + 'sharp/package.json')
 	const platform = os + '-' + arch
-	requireEntry(modules + '@img/sharp-' + platform + '/lib/sharp-' + platform + '.node')
+	const sharp = 'sharp-' + platform
+	const nativeVersion = packages['node_modules/@img/' + sharp].version
+	requireEntry(modules + '@img/' + sharp + '/lib/' + sharp + '-' + nativeVersion + '.node')
 	const lib = modules + '@img/sharp-' + (os == 'win32' ? '' : 'libvips-') + platform
 	assert.ok([...entries].some(name => name.startsWith(lib + '/lib/libvips')
 		&& /\.(?:so(?:\.\d+)*|dylib|dll)$/i.test(name)), 'Missing libvips for ' + platform)

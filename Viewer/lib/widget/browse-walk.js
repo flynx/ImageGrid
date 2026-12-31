@@ -10,9 +10,7 @@
 if(typeof(process) != 'undefined'){
 	var os = requirejs('os')
 	var fs = requirejs('fs')
-	var path = requirejs('path')
-	var glob = requirejs('glob')
-	var guaranteeEvents = requirejs('guarantee-events')
+	var pathlib = requirejs('path')
 
 } else {
 	return module
@@ -34,46 +32,20 @@ var browse = require('./browse')
 // XXX appears to hang and crash on large lists....
 var listDirGlob = 
 module.listDirGlob =
-function(path, make){
-	var that = this
-	path = path.constructor == Array ? path.join('/') : path
+async function(path, make){
+	path = Array.isArray(path) ? path.join('/') : path
 	path = /^[a-zA-Z]:/.test(path.trim()) ? path : '/'+path
+	var fullpath = path.includes('*')
+	if(this.options.dotDirs){
+		make(fullpath ? path + './' : './')
+		make(fullpath ? path + '../' : '../') }
+	for await(var entry of fs.promises.glob(fullpath ? path : '*',
+			{cwd: fullpath ? undefined : path, withFileTypes: true})){
+		var name = fullpath ?
+			pathlib.join(entry.parentPath, entry.name)
+			: entry.name
+		make(name + (entry.isDirectory() ? '/' : '')) } }
 
-	// if not a glob then just list contents...
-	var fullpath = path.indexOf('*') >= 0
-	path = path.indexOf('*') < 0 ? path + '/*' : path
-
-	return new Promise(function(resolve, reject){
-
-		// XXX test...
-		if(that.options.dotDirs){
-			make(fullpath ? path + './' : './')
-			make(fullpath ? path + '../' : '../')
-		}
-
-		// XXX do we need this???
-		/*guaranteeEvents([
-				'match',
-				'error',
-			], 
-			glob.glob(path))*/
-			glob.globStream(path)
-				.on('data', function(path){
-					fs.stat(path, function(err, stat){
-						if(err){
-							make(fullpath ? path : path.split(/[\\\/]/).pop(), null, true)
-						} else {
-							make(fullpath ? path : path.split(/[\\\/]/).pop() 
-								+ (stat.isDirectory() ? '/' : ''))
-						}
-					})
-				})
-				// XXX do this after all the stats are done...
-				.on('end', function(){
-					resolve()
-				})
-	})
-}
 
 // XXX might be good to add some caching...
 var listDirfs = 
@@ -133,13 +105,11 @@ function(path, make){
 	} else {
 		var _countDirFiles = function(path, file, elem){
 			if(that.options.fileCountPattern){
-				var i = 0
-				glob.globStream(path +'/'+ file +'/'+ that.options.fileCountPattern)
-					.on('data', function(){
-						i += 1 })
-					.on('end', function(){
-						i > 0 
-							&& elem.attr('count', i) }) }
+				Array.fromAsync(fs.promises.glob(that.options.fileCountPattern, {cwd: path +'/'+ file}))
+					.then(function(names){
+						var count = names.length
+						count > 0 && elem.attr('count', count) })
+					.catch(function(){ /* directory unavailable */ }) }
 			return elem }
 
 		return new Promise(function(resolve, reject){

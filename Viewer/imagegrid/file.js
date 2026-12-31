@@ -13,8 +13,8 @@ if(typeof(process) != 'undefined'){
 
 	var fse = requirejs('fs-extra')
 
-	var glob = requirejs('glob')
-	var wglob = requirejs('wildglob')
+	var fs = requirejs('fs')
+	var Readable = requirejs('stream').Readable
 
 	var guaranteeEvents = requirejs('guarantee-events')
 
@@ -67,7 +67,7 @@ function(paths, index_dir, logger){
 // with all results at least once...
 //
 // This does two things:
-// 	- every 'end' event handler will get the full result set, regardless
+// 	- every 'end' event handler will get the completion event, regardless
 // 		of when it was set...
 // 	- every 'data' handler will be called for every match found, again
 // 		regardless of whether it was set before or after the time of 
@@ -77,18 +77,20 @@ function(paths, index_dir, logger){
 // essentially making it similar to how Promise/Deferred handle their
 // callbacks.
 //
-// XXX ASAP: end event arguments changed -- need to collect the list of 
-// 		matches manually...
+// Collect paths in the data handler. The end event has no arguments.
 var guaranteeGlobEvents =
 module.guaranteeGlobEvents =
 function(glob){ 
 	return guaranteeEvents('data end', glob) }
 
-var gGlob = 
-module.gGlob = function(){
-	return guaranteeGlobEvents(
-		glob.globStream.apply(null, arguments)) }
-
+// Keep the event API for callers while treating a real directory as a
+// literal cwd, even when its name contains glob metacharacters.
+var gGlob =
+module.gGlob = function(pattern, {cwd}={}){
+	async function* matches(){
+		for await(var name of fs.promises.glob(pattern, {cwd})){
+			yield (cwd ? pathlib.join(cwd, name) : name).replace(/\\/g, '/') } }
+	return guaranteeGlobEvents(Readable.from(matches())) }
 
 
 /*********************************************************************/
@@ -102,7 +104,10 @@ module.gGlob = function(){
 var listIndexes =
 module.listIndexes = 
 function(base, index_dir){
-	return gGlob((fse.existsSync(base) ? glob.escape(base) : base) +'/**/'+ (index_dir || INDEX_DIR), {strict: false}) }
+	var pattern = '**/'+ (index_dir || INDEX_DIR)
+	return fse.existsSync(base) ?
+		gGlob(pattern, {cwd: base})
+		: gGlob(base +'/'+ pattern) }
 
 
 // NOTE: this is similar to listIndexes(..) but will return a promise and
@@ -131,7 +136,7 @@ var listPreviews =
 module.listPreviews = 
 function(base, img_pattern){
 	//return gGlob(base +'/*px/*jpg')
-	return gGlob(glob.escape(base) +'/*px/'+(img_pattern || '*')+'.jpg', {strict: false}) }
+	return gGlob('*px/'+(img_pattern || '*')+'.jpg', {cwd: base}) }
 
 
 // XXX return a promise rather than an event emitter (???)
@@ -141,7 +146,7 @@ function(path, pattern){
 	pattern = pattern 
 		|| '*'
 	path = util.normalizePath(path)
-	return gGlob(path +'/'+ pattern +'.json', {strict: false}) }
+	return gGlob(pattern +'.json', {cwd: path}) }
 
 // wrap a node style callback function into a Promise...
 //

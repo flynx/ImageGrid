@@ -153,3 +153,12 @@ test('the metadata dialog waits for individual background queue results', async 
 	await new Promise(resolve => setImmediate(resolve))
 	assert.equal(client.updateMetadata.mock.callCount(), 1)
 })
+
+test('both EXIF readers report the orientation written by the packaged version of sharp', async () => {
+	const sharp = require('sharp')
+	const photo = await sharp({create:{width:75, height:50, channels:3, background:'red'}})
+		.withMetadata({orientation:6}).jpeg().toBuffer()
+	const metadata = await sharp(photo).metadata()
+	assert.equal(require('exif-reader')(metadata.exif).image.Orientation, 6)
+	assert.equal(require('exifreader').load(photo).Orientation.value, 6)
+})

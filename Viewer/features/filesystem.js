@@ -13,8 +13,6 @@ if(typeof(process) != 'undefined'){
 	var child_process = requirejs('child_process')
 	var fse = requirejs('fs-extra')
 	var pathlib = requirejs('path')
-	var glob = requirejs('glob')
-	var wglob = requirejs('wildglob')
 
 	var file = require('imagegrid/file') }
 
@@ -550,7 +548,6 @@ var FileSystemLoaderActions = actions.Actions({
 
 			logger = logger || this.logger
 
-			var that = this
 			path = util.normalizePath(pathlib.resolve(path))
 			await checkDirectory(path)
 
@@ -558,78 +555,38 @@ var FileSystemLoaderActions = actions.Actions({
 			var found = []
 			var update_interval
 			if(logger){
-				that.showProgress 
-					&& that.showProgress(logger.path)
+				this.showProgress && this.showProgress(logger.path)
 				update_interval = setInterval(function(){
 					found.length > 0
 						&& logger.emit('found', found) 
 						&& (found = []) }, 50) }
 
-			// get the image list...
-			return new Promise(function(resolve, reject){
-				var files = {}
-				glob.globStream(glob.escape(path) +'/'+ that.imageFilePattern, {
-						stat: !!read_stat,
-						withFileTypes: true,
-						strict: false,
-					})
-					.on('data', function(e){ 
-						var p = e.fullpath()
-							// normalize win paths...
-							.replace(/\\/g, '/')
-						files[p] = e
-						found.push(p) })
-					.on('error', function(err){
-						update_interval
-							&& clearInterval(update_interval)
-						console.error(err)
-						reject(err) })
-					.on('end', function(){ 
-						update_interval
-							&& clearInterval(update_interval)
-						logger && found.length > 0
-							&& logger.emit('found', found)
-							&& (found = [])
+			var paths = []
+			try {
+				for await(var name of requirejs('fs').promises.glob(this.imageFilePattern, {cwd: path})){
+					var p = pathlib.posix.join(path, name.replace(/\\/g, '/'))
+					paths.push(p)
+					found.push(p) }
+			} finally {
+				clearInterval(update_interval)
+				logger && found.length && logger.emit('found', found) }
 
-						var lst = Object.keys(files)
+			var imgs = images.Images.fromArray(paths, path)
+			if(read_stat){
+				// Bound concurrent stat calls even on large memory cards.
+				var ids = imgs.keys()
+				for(var i = 0; i < ids.length; i += 32){
+					await Promise.all(ids.slice(i, i+32).map(async function(gid){
+						var img = imgs[gid]
+						var stat = await fse.stat(img.base_path ?
+							pathlib.posix.join(img.base_path, img.path)
+							: img.path)
+						for(var key of ['atime', 'mtime', 'ctime', 'birthtime', 'size']){
+							img[key] = stat[key] } })) } }
 
-						// XXX might be a good idea to make image paths relative to path...
-						//lst = lst.map(function(p){ return pathlib.relative(base, p) })
-						// XXX do we need to normalize paths after we get them from glob??
-						//lst = lst.map(function(p){ return util.normalizePath(p) }), path)
-
-						var imgs = images.Images.fromArray(lst, path)
-
-						if(!!read_stat){
-							var p = pathlib.posix
-
-							imgs.forEach(function(gid, img){
-								var stat = files[
-									img.base_path ?
-										p.join(img.base_path, img.path)
-										: img.path]
-
-								img.atime = stat.atime
-								img.mtime = stat.mtime
-								img.ctime = stat.ctime
-								img.birthtime = stat.birthtime
-
-								img.size = stat.size
-
-								// XXX do we need anything else???
-							}) }
-
-						// pass on the result...
-						resolve(imgs) }) })
-			// load previews if they exist...
-			.then(function(imgs){
-				var index_dir = that.config['index-dir']
-				var index_path = path +'/'+ index_dir
-
-				return !skip_preview_search ? 
-					//that.getPreviews('all', path, imgs)
-					that.getPreviews('all', index_path, imgs)
-					: imgs }) }],
+			return skip_preview_search ?
+				imgs
+				: this.getPreviews('all', path +'/'+ this.config['index-dir'], imgs) }],
 
 	// Load images...
 	//
