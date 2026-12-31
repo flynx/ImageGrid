@@ -63,7 +63,7 @@ while true; do
 		done
 	fi
 	[[ -d $src ]] || { echo "Card directory not found: $drive" >&2; exit 1; }
-	shoot=$(node "$here/transfer.cjs" "$src" "$copy" "$multi" "$title" "$resume" "$shoot")
+	shoot=$(node "$here/transfer.cjs" "$src" "$copy" "$multi" "$title" "$resume" "$shoot" "$last" "$interactive")
 	echo "Verified card in $shoot"
 	resume=
 	if [[ ! $multi || $last ]]; then break; fi

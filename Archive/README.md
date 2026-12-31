@@ -93,8 +93,15 @@ title continues that shoot across midnight. Use a distinct title for
 a different shoot. If reading a card failed before a pending directory
 existed, retry the same command without `--resume`. Direct processing is
 blocked until the last transfer succeeds or the interactive session ends.
-Completed transfers have a hidden
-`.ig-verified-*` record. After a later indexing failure, retry
+Keep the session marker and each hidden `.ig-verified-*` receipt with
+the copied cards. Before copying the last card, the script reads the earlier
+copies again and compares them with their SHA-256 receipts. Interactive
+imports also check earlier cards before each new copy. If a copy or receipt
+is missing or changed, restore it from a verified backup before retrying.
+Keep the cards unchanged until the entire shoot is verified. For a second
+shoot on the same day, choose a new title.
+
+After a later indexing failure, retry
 `process-archive.sh` on the existing shoot instead of copying again.
 Compression is enabled where supported unless `--no-compress` is set.
 A local snapshot hook still runs after a successful build if present.

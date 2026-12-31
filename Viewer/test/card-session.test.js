@@ -139,3 +139,54 @@ test('A4 A changed TIFF must not silently reuse the old extracted JPEG', unix, a
     }
     assert.ok(colors.some(c=>c[0]<15 && c[2]>240),'No updated blue JPEG in ' + JSON.stringify(colors))
 })
+
+for(const fault of ['missing','changed','receipt missing']){
+    test('multi-card import stops before indexing when the earlier card is incomplete: '+fault,unix,async t=>{
+        const {at,run,shoot}=await fixture(t)
+        const options=['--multi','--cp','--no-compress']
+        const first=run('sync-flash',[...options,'./A','Trip'])
+        assert.equal(first.status,0,first.stderr)
+        const entry=prefix=>path.join(shoot(),fs.readdirSync(shoot()).find(n=>prefix.test(n)))
+        const card=entry(/^\d{8}\.001$/)
+        const receipt=entry(/^\.ig-verified-/)
+        const file=path.join(card,'preview (RAW)/A.jpg')
+        const original=fs.readFileSync(file)
+        if(fault==='missing') fs.renameSync(card,at('offline'))
+        if(fault==='changed') fs.writeFileSync(file,Buffer.alloc(original.length))
+        if(fault==='receipt missing') fs.renameSync(receipt,at('offline'))
+        const finish=()=>run('sync-flash',[...options,'--last','./B','Trip'])
+        const failed=finish()
+        assert.notEqual(failed.status,0,failed.stdout)
+        assert.ok(!fs.existsSync(at('indexed')))
+        assert.ok(fs.existsSync(path.join(shoot(),'.ig-multi-open')))
+        if(fault==='missing') fs.renameSync(at('offline'),card)
+        if(fault==='changed') fs.writeFileSync(file,original)
+        if(fault==='receipt missing') fs.renameSync(at('offline'),receipt)
+        const done=finish()
+        assert.equal(done.status,0,done.stderr)
+        assert.deepEqual(fs.readdirSync(path.join(shoot(),'preview (RAW)')).sort(),['A.jpg','B.jpg'])
+    })
+}
+
+test('removing a card together with its receipt must not hide an incomplete shoot',unix,async t=>{
+    const {at,run,shoot}=await fixture(t)
+    const opts=['--multi','--cp','--no-compress']
+    assert.equal(run('sync-flash',[...opts,'./A','Trip']).status,0)
+    for(const n of fs.readdirSync(shoot()).filter(n=>n!=='.ig-multi-open')){
+        fs.renameSync(path.join(shoot(),n),at(n.startsWith('.')?'receipt':'card'))
+    }
+    const last=run('sync-flash',[...opts,'--last','./B','Trip'])
+    assert.notEqual(last.status,0,last.stdout)
+    assert.ok(!fs.existsSync(at('indexed')))
+})
+
+test('last card without --multi must not bypass an open shoot of the same title',unix,async t=>{
+    const {at,run,shoot}=await fixture(t)
+    const opts=['--cp','--no-compress']
+    assert.equal(run('sync-flash',[...opts,'--multi','./A','Trip']).status,0)
+    const last=run('sync-flash',[...opts,'--last','./B','Trip'])
+    assert.notEqual(last.status,0,last.stdout)
+    assert.match(last.stderr,/--multi/)
+    assert.ok(!fs.existsSync(at('indexed')))
+    assert.ok(fs.existsSync(path.join(shoot(),'.ig-multi-open')))
+})
