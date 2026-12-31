@@ -2990,19 +2990,9 @@ function(title, func){
 			if(inputs[0] == 'sync' || inputs[0] == 'async'){
 				var [sync, [items, ...args]] = [inputs.shift(), inputs] }
 
-			// XXX see arg_handler(..) note below...
-			var q
-
-			// pre-process args (sync)...
-			arg_handler
-				&& (inputs = arg_handler.call(this, 
-					sync == 'sync' ? 
-						sync 
-						// XXX should this be a queue???
-						// 		...seems like this is either 'sync' or 
-						// 		undefined but never a queue at this stage...
-						: q, 
-					...inputs))
+			// A chained handler may need to finish another queue first.
+			if(arg_handler){
+				inputs = arg_handler.call(this, sync == 'sync' ? sync : undefined, ...inputs) }
 			// special-case: empty inputs -- no need to handle anything...
 			if(inputs instanceof Array 
 					&& (inputs.length == 0
@@ -3029,23 +3019,19 @@ function(title, func){
 						.flat()) }
 			// queue mode...
 			} else {
-				// prep queue...
-				q = that.queue(title,
-					Object.assign(
-						{},
-						opts || {},
-						{ 
-							__session_task__: !!action.__session_task__,
-							handler: function([item, args]){
-								// XXX is this correct in all cases...
-								item = item instanceof Array ?
-									item.flat()
-									: item
-								return func.call(that, item, ...(args || [])) }, 
-						}))
-				q.title = action.name 
-
 				var run = function([items, ...args]){
+					// Acquire the queue only once the inputs are ready. A queue
+					// captured before awaiting them may already be finalized.
+					if(Array.isArray(items) && !items.length){
+						return that.queues[title] || [] }
+					var q = that.queue(title, Object.assign({}, opts || {}, {
+						__session_task__: !!action.__session_task__,
+						handler: function([item, args]){
+							item = item instanceof Array ? item.flat() : item
+							return func.call(that, item, ...(args || [])) },
+					}))
+					q.title = action.name
+
 					// fill the queue...
 					// NOTE: we are also adding a ref to args here to keep things consistent...
 					args.length > 0
@@ -3060,26 +3046,13 @@ function(title, func){
 							.map(function(e){ 
 								return [e, ...args] }) 
 						: [[items, ...args]])
-					return q
-			   			.then(function(res){ 
-							// XXX we need to flatten this once and in-place...
-							// 		...if we keep this code it will copy res 
-							// 		on each call...
-							// 		...if we splice the flattened data back 
-							// 		into res it will be done on each call...
-							//return res && res.flat() }) } } 
-							// NOTE: we are compensating for this not being flat
-							// 		in the queue handler above...
-							return res }) } } 
+					return q.promise() } }
 
-			// run...
-			return (inputs instanceof Promise 
+			// Propagate preparation errors to the caller. A failed batch
+			// must not abort an unrelated batch sharing the same title.
+			return (inputs instanceof Promise
 					|| inputs instanceof runner.FinalizableQueue) ?
-				inputs.then(
-					function(items){
-						return run([items, ...args]) },
-					function(){
-						q && q.abort() })
+				inputs.then(function(items){ return run([items, ...args]) })
 				: run(inputs) }),
    		{
 			title,
