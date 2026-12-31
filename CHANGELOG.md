@@ -10,6 +10,10 @@ This is a selection of changes from Git history. Dates follow the author date of
 
 These fixes follow the `v4.0.16a` review build. Use the commit in the ZIP’s `INFO` file to identify a build. The earlier tagged ZIPs lack the fixes below.
 
+- Check the indexed original before resizing, copying or exporting a selection, including photos without previews. Keep the existing ID for a case-only rename when both names resolve to the same file. [`d856c835`](https://github.com/wotori/ImageGrid/commit/d856c8353d6fa01de078a1f895d11e9e8474149c)
+- Give photos added above or below the current ribbon their own IDs. Frames from different cards can share a filename without sharing a tag or preview. [`2680aede`](https://github.com/wotori/ImageGrid/commit/2680aede67daf3cea35ef92b8c3499441d779277)
+- Verify every card after the last interactive confirmation. A missing shoot stops `--multi --last` before it can create a partial archive. [`3a0173db`](https://github.com/wotori/ImageGrid/commit/3a0173dbc6c44da3638460560d9c87d04c5a56cb)
+- Keep ribbon moves, order reversals and base ribbon changes inside their crop when undoing or redoing an edit. [`a1b5132b`](https://github.com/wotori/ImageGrid/commit/a1b5132bac9489c6a51945a4560fbb271d821009)
 - Keep newly added files separate from the previews and client selections of removed photos, even when the filenames match. Directory sync checks saved collections before removing entries. [`2a2a0f3c`](https://github.com/wotori/ImageGrid/commit/2a2a0f3c6487a6604b7065a0adca28e58e056247)
 - Verify earlier card copies and receipts before accepting the last card. [`8010456a`](https://github.com/wotori/ImageGrid/commit/8010456ac7e91961e12f3a40a363432e1e2d086a)
 - Check the original’s saved size and modification time before reusing a cached preview during sync, export or clipboard copy. See [how to handle a changed original](Viewer/doc/index-guide.md#add-photos-and-check-replacements).

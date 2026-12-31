@@ -18,6 +18,10 @@ Use **Load index** and return to the full archive before synchronizing the direc
 
 **Load images** starts a fresh edit. It ignores the existing index’s previews so an old thumbnail cannot identify an unrelated photo. This may take longer on a large folder.
 
+**Load images to new ribbon above / below** also starts with fresh photo IDs. When combining folders this way, use **Export index** to save the combined view in a new folder. The original source indexes stay separate.
+
+Before exporting a client collection, check the selected full-size frames. The original-file check applies to resized output, original copies, previews and index exports. You can still copy an available preview if the original drive is offline. Reconnect the drive to check the original before delivery.
+
 If you see **Original changed since indexing**, stop and check the full-resolution photo against your backup. The file size or modification time differs from the saved record. Even a timestamp change alone can trigger this warning. Keep both versions. For a different photo, give it a new filename and restore the original from a backup with its timestamps intact before synchronizing again. For an intentional edit, keep it under a distinct filename alongside the original. Work on a copy if you need to rebuild the index.
 
 These checks cannot establish identity if both size and modification time are unchanged, if old records lack the corresponding fields, or if the original is offline. Verify full-resolution photos before delivery.
