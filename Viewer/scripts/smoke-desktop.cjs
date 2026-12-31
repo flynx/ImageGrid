@@ -191,6 +191,8 @@ async function test(){
 		assert.deepEqual(playback, ['paused', 'running', 'paused', 'paused'])
 		await checkClientReview(app, viewer, result.dir)
 		await checkDroppedFiles(page, viewer, home, result.dir)
+		await checkFreshEdits(viewer, home)
+		await checkCropUndo(page, viewer)
 		if(Number(process.env.IG_SOAK_SECONDS)>0){
 			await soak(page, viewer, home, result.dir, Number(process.env.IG_SOAK_SECONDS)) }
 		console.log('Desktop package verified on', process.platform, process.arch)
@@ -200,6 +202,75 @@ async function test(){
 		await app?.close()
 		clearTimeout(timeout)
 		fs.rmSync(home, {recursive: true, force: true, maxRetries: 5}) }
+}
+
+// Intercept writes in the isolated renderer so local runs leave the
+// system clipboard alone. An equal text path is insufficient evidence.
+async function checkFreshEdits(viewer, home){
+	const result = await viewer.evaluate(async home => {
+		const path = requirejs('path')
+		const dir = path.join(home, 'Literal filenames')
+		requirejs('fs').mkdirSync(dir)
+		const files = [['frame A.jpg',200], ['frame%20A.jpg',300], ['frame#2.jpg',400]]
+		for(const [name,width] of files){
+			await requirejs('sharp')({create:{width,height:100,channels:3,background:'red'}})
+				.jpeg().toFile(path.join(dir,name)) }
+		await ig.loadImages(dir)
+		const clipboard = navigator.clipboard
+		const old = Object.getOwnPropertyDescriptor(clipboard,'write')
+		const received = []
+		const write = async ([item]) => {
+			const image = await createImageBitmap(await item.getType('image/png'))
+			const name = path.basename(await (await item.getType('text/plain')).text())
+			received.push([name,image.width])
+			image.close() }
+		Object.defineProperty(clipboard,'write',{value:write,configurable:true})
+		try {
+			for(const [name] of files){
+				ig.focusImage(ig.data.order.find(id => path.basename(ig.images[id].path) === name))
+				await ig.copy() }
+		} finally {
+			if(old){ Object.defineProperty(clipboard,'write',old) }
+			else { delete clipboard.write } }
+		const untouched = ig.confirmClose()
+		ig.sortImages('Name',true)
+		const sorted = ig.confirmClose()
+		await ig.loadImages(dir)
+		ig.images[ig.current].comment = 'Print'
+		ig.markChanged('images',[ig.current])
+		const commented = ig.confirmClose()
+		return {files,received,untouched,sorted,commented}
+	},home)
+	assert.deepEqual(result.received,result.files)
+	assert.deepEqual([result.untouched,result.sorted,result.commented],[true,false,false])
+	console.log('Verified literal clipboard filenames and fresh import prompts')
+}
+
+async function checkCropUndo(page, viewer){
+	const state = await viewer.evaluate(async () => {
+		const [a,b,c] = ig.data.order
+		ig.shiftImageUp(a)
+		ig.focusImage(b)
+		await ig.saveIndex()
+		const dir = ig.location.path
+		await ig.loadIndex(dir)
+		ig.focusImage(b)
+		return {a,b,c,dir} })
+	await page.bringToFront()
+	await page.keyboard.press('F2')
+	await viewer.waitForFunction(() => ig.cropped && ig.data.getImages().length === 2)
+	await page.keyboard.press('Alt+ArrowRight')
+	await viewer.waitForFunction(c => ig.data.getImages()[0] === c, state.c)
+	await page.keyboard.press('Escape')
+	await viewer.waitForFunction(() => !ig.cropped)
+	await page.keyboard.press('u')
+	const layout = await viewer.evaluate(async dir => {
+		await ig.saveIndex()
+		await ig.loadIndex(dir)
+		return ig.data.ribbon_order.map(r => ig.data.getImages(r))
+	},state.dir)
+	assert.deepEqual(layout,[[state.a],[state.b,state.c]])
+	console.log('Verified crop, move, uncrop, undo, save and reopen')
 }
 
 // Use real disk-backed File objects so webUtils.getPathForFile goes through

@@ -273,6 +273,9 @@ var ElectronHostActions = actions.Actions({
 			// A collection can also be the only edit in an empty view.
 			var selection = Object.values(this.collections || {}).some(Boolean)
 				|| Object.keys(this.data?.sort_order || {}).length > 0
+				|| this.data?.sort_method
+				|| (this.location?.load != 'loadIndex' &&
+					this.data?.order.some(gid => this.images[gid]?.comment))
 			var dirty = this.changes && (selection || this.location?.load == 'loadIndex'
 				|| (this.data?.order.length && this.journalUnsaved?.length))
 			return !dirty || electron.ipcRenderer.sendSync('confirmDiscard') }],
@@ -412,11 +415,13 @@ var ElectronHostActions = actions.Actions({
 				return }
 			// Chromium accepts an image and a text alternative in one write.
 			// Retain the selected path even if focus changes while decoding.
-			var path = /^(?:data:|blob:|[a-z]+:\/\/)/i.test(preview.url) ?
-				preview.url
-				: pathlib.normalize(preview.url)
+			var isURL = /^(?:data:|blob:|[a-z]+:\/\/)/i.test(preview.url)
+			var path = isURL ? preview.url : pathlib.normalize(preview.url)
+			// A literal '%' or '#' is part of the filename. Only encode
+			// the image source, leaving the clipboard text usable as a path.
+			var source = isURL ? path : url.pathToFileURL(path).href
 			var copying = new Promise(function(resolve, reject){
-				img2canvas({...img, url: preview.url}, function(canvas){
+				img2canvas({...img, url: source}, function(canvas){
 					canvas.toBlob(function(blob){
 						blob ? resolve(blob) : reject(new Error('Cannot encode image'))
 					}, 'image/png')
