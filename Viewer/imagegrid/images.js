@@ -714,7 +714,8 @@ module.ImagesPrototype = {
 			// A merged view can change nested preview paths, tags and metadata.
 			// Plain imports may transfer ownership of the incoming image instead.
 			if(copy){
-				img = structuredClone(img) }
+				img = Object.values(img).some(value => value && typeof(value) == 'object') ?
+					structuredClone(img) : {...img} }
 			if(replacements && Object.hasOwn(replacements, gid)){
 				gid = replacements[gid]
 				img = {...img, id: gid} }
