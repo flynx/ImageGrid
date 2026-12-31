@@ -50,7 +50,7 @@
 ##
 ## With no node_modules, make installs the versions from package-lock.json.
 ## For a clean development environment run npm ci first. Use Node.js
-## 22.12 or newer for @electron/rebuild. macOS can use its system sed.
+## 22.12 or newer for Electron. macOS can use its system sed.
 ##
 ## To print full list of user make targets use:
 ## 	$$ make help

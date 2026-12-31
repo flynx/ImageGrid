@@ -21,7 +21,6 @@ if(process.env.IMAGEGRID_DEBUG){
 
 /*********************************************************************/
 
-//require('v8-compile-cache')
 
 var electron = require('electron')
 var path = require('path')

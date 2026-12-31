@@ -54,9 +54,7 @@
     "pica": "^9.0.1"
   },
   "devDependencies": {
-    "@electron/asar": "^3.0.1",
-    "@electron/rebuild": "^4.0.2",
-    "rcedit": "^3.0.0"
+    "@electron/asar": "^3.0.1"
   },
   "-devDependencies": {},
   "bin": {
