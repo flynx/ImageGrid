@@ -197,3 +197,51 @@ test('merged cards export independently readable files with distinct names and t
 		assert.equal((await sharp(target + '/' + image.preview['300px']).metadata()).width, width / 2)
 	}
 })
+
+test('dropped files with identical names export as a self-contained index', async t => {
+	const dir = await tempDir(t)
+	const ig = grid(dir)
+	const cards = dir + '/Карты'
+	const target = dir + '/Picks'
+	const paths = []
+	for(const [card, size] of [['A',400], ['B',600]]){
+		const base = cards + '/' + card
+		await fs.mkdir(base, {recursive:true})
+		await jpeg(base + '/Кадр 01.jpg', size)
+		await jpeg(base + '/preview.jpg', size / 2)
+		paths.push(base + '/Кадр 01.jpg')
+	}
+	ig.loadURLs(paths)
+	const order = ig.data.order.slice()
+	for(const [i, gid] of order.entries()){
+		ig.images[gid].preview = {'300px':path.dirname(paths[i]) + '/preview.jpg'}
+	}
+	await ig.exportIndex({path:target, 'clean-target':true})
+	await fs.writeFile(target + '/notes', 'keep')
+	await assert.rejects(ig.exportIndex({path:target, 'clean-target':false}), /already exists/)
+	await ig.exportIndex({path:target, 'clean-target':true})
+	const backup = (await fs.readdir(dir)).find(name => name.startsWith('.Picks.'))
+	assert.equal(await fs.readFile(path.join(dir, backup, 'notes'), 'utf8'), 'keep')
+	await fs.rename(cards, cards + '-offline')
+	const restored = grid(target)
+	await restored.loadIndex(target)
+	assert.deepEqual(restored.data.order, order)
+	for(const [i, gid] of order.entries()){
+		const image = restored.images[gid]
+		for(const [name, width] of [[image.path, 400+200*i], [image.preview['300px'], 200+100*i]]){
+			assert.equal(path.isAbsolute(name), false)
+			assert.equal((await sharp(path.join(target, name)).metadata()).width, width)
+		}
+		assert.equal(ig.images[gid].path, paths[i])
+	}
+})
+
+test('clean export cannot replace a directory holding the only preview', async t => {
+	const {ig, dir, gid} = await fixture(t)
+	const path = dir + '/proofs'
+	await fs.mkdir(path)
+	await fs.rename(dir + '/large.jpg', path + '/large.jpg')
+	ig.images[gid].preview['1200px'] = 'proofs/large.jpg'
+	await assert.rejects(ig.exportIndex({path, 'clean-target':true}), /source/)
+	await fs.access(path + '/large.jpg')
+})

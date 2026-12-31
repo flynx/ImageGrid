@@ -62,3 +62,10 @@ node ig.js --no-progress export from="$copy" to="/Volumes/Photos/June-proof" --i
 ```
 
 **Merged views** combine multiple source indexes. Open each source separately to access its named collections or save changes there. Direct saves from a merged view are blocked. To keep the combined arrangement, use **File → Export index…** to a fresh folder outside all sources. CLI `export` produces images only.
+
+## Repeat an export
+
+For a portable selection, use **File → Export index…**. Dropped files and external previews can have absolute paths. The export copies these under local filenames, resolving collisions, so you can reopen the result with the source drives disconnected. Check both the full images and their previews before handing it over.
+
+* With **Clean target** enabled, ImageGrid prepares the new export separately. It moves the previous destination to a hidden sibling such as `.Picks.20270101120000001` before putting the new folder in place. Keep that backup until you have checked the result. Choose a destination clear of source indexes, originals and previews.
+* With **Clean target** disabled, ImageGrid writes into the existing folder. An image name collision stops the export. Files already copied during that attempt can remain. Choose a fresh folder if you need to keep the previous export intact.

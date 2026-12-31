@@ -1702,8 +1702,11 @@ async function exportTo(context, path, clean, logger, write){
 	if(exists && clean){
 		for(var gid of Object.keys(context.images || {})){
 			var img = context.images[gid]
-			if(img && img.path && isInside(target, pathlib.resolve(img.base_path || source, img.path))){
-				throw new Error('Export would replace an image source: '+ target) } } }
+			if(!img){ continue }
+			var paths = [img.path, ...Object.values(img.preview || {})]
+			for(var name of paths){
+				if(name && isInside(target, pathlib.resolve(img.base_path || source || '.', name))){
+					throw new Error('Export would replace an image source: '+ target) } } } }
 	if(exists && !(await fse.lstat(target)).isDirectory()){
 		throw new Error('Not an export directory: '+ target) }
 	if(exists && !clean){
@@ -2043,7 +2046,7 @@ var FileSystemWriterActions = actions.Actions({
 			logger = logger && logger.push('Backup')
 
 			do {
-				var d = Date.timeStamp()
+				var d = file.saveTimestamp()
 				var backup_dir = `${pathlib.dirname(path)}/.${pathlib.basename(path)}.${d}`
 			} while(fse.existsSync(backup_dir))
 
@@ -2242,6 +2245,10 @@ var FileSystemWriterActions = actions.Actions({
 
 					// Preview paths can collide across independently built indexes.
 					var reserve = function(relative){
+						// Dropped files have absolute source paths. Keep only the
+						// filename in the copy, including for external previews.
+						if(pathlib.isAbsolute(relative)){
+							relative = pathlib.basename(relative) }
 						var to = exportPath(dir, relative)
 						if(destinations.has(to)){
 							to = exportPath(dir, pathlib.join(pathlib.dirname(relative),
