@@ -12,10 +12,10 @@ if(typeof(process) != 'undefined'){
 	var url = requirejs('url')
 }
 
-var electron
-try{
-	electron = requirejs('electron')
-} catch(e){ }
+// Importing the Electron npm package in a CLI process can download the
+// desktop runtime. Only the renderer needs the native module here.
+var electron = typeof(process) != 'undefined'
+	&& process.versions.electron && requirejs('electron')
 
 var VERSION = require('version').version
 
@@ -34,7 +34,7 @@ var widgets = require('features/ui-widgets')
 
 // XXX this includes a WebKit bug patch -- see inside...
 var img2canvas = 
-function({url, orientation, flipped}, callback){
+function({url, orientation = 0, flipped}, callback, fail){
 
 	// XXX PATCH...
 	// XXX <canvas>.drawImage(..) seems to take EXIF into account, ignoring 
@@ -62,6 +62,9 @@ function({url, orientation, flipped}, callback){
 				.removeChild(PATCHED_ELEMENTS) }
 
 	var img = new Image
+	img.onerror = function(){
+		CLEANUP_PATCH()
+		fail && fail(new Error('Cannot open image for copying')) }
 	img.onload = function(){
 		// XXX .naturalWidth/.naturalHeight seem to ignore .imageOrientation 
 		// 		setting and orient the image via exif while .width/.height
@@ -326,21 +329,13 @@ var ElectronHostActions = actions.Actions({
 			if(action == '?'){
 				return document.appDevTools }
 			electron.ipcRenderer.send('openDevTools') }],
-	// XXX make this portable (osx, linux)...
 	showInFolder: ['File|Image/Show in $folder',
 		function(image){
-			image = this.images[this.data.getImage(image)]
-
-			var base = image.base_path || this.location.path
-			var filename = image.path
-			var path = pathlib.normalize(base + '/' + filename)
-
-			requirejs('child_process')
-				// XXX this is windows-specific...
-				.exec(`explorer.exe /select,"${ pathlib.normalize(path) }"`)
-				// XXX osx...
-				//.exec('open -R '+JSON.stringify(path))
-		}],
+			var img = this.images[this.data.getImage(image)]
+			if(!img || !img.path || img.path.startsWith('data:')){
+				return }
+			electron.shell.showItemInFolder(pathlib.resolve(
+				img.base_path || this.location.path || '.', img.path)) }],
 
 	// XXX make this a real toggler...
 	toggleSplashScreen: ['Interface/',
@@ -370,21 +365,29 @@ var ElectronHostActions = actions.Actions({
 		NOTE: this will rotate and flip the image according to image metadata...
 		`,
 		function(size){
-			var that = this
-			var url = this.images.getBestPreview(this.current, size, true).url
-			// prep image for copy...
-			img2canvas({
-				...this.images[this.current], 
-				url,
-			}, function(c){
-				electron.clipboard.write({
-					bookmark: that.images.getImageFileName(),
-					// compatibility -- windows paths...
-					text: process.platform.startsWith('win') ?
-						url.replace(/\//g, '\\')
-						: url,
-					image: electron.nativeImage.createFromDataURL(c.toDataURL('image/png')),
-				}) }) }],
+			var img = this.images[this.current]
+			var preview = this.images.getBestPreview(this.current, size, true)
+			if(!img || !preview){
+				return }
+			// Chromium accepts an image and a text alternative in one write.
+			// Retain the selected path even if focus changes while decoding.
+			var path = process.platform == 'win32' ?
+				preview.url.replace(/\//g, '\\')
+				: preview.url
+			var copying = new Promise(function(resolve, reject){
+				img2canvas({...img, url: preview.url}, function(canvas){
+					canvas.toBlob(function(blob){
+						blob ? resolve(blob) : reject(new Error('Cannot encode image'))
+					}, 'image/png')
+				}, reject)
+			}).then(function(blob){
+				return navigator.clipboard.write([new ClipboardItem({
+					'image/png': blob,
+					'text/plain': new Blob([path], {type: 'text/plain'}),
+				})]) })
+			copying.catch(function(err){
+				console.error('Cannot copy image:', err) })
+			return copying }],
 	paste: ['- Image|Edit/Paste image',
 		function(){
 			// XXX

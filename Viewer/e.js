@@ -142,7 +142,6 @@ function createWindow(force=false){
 			nodeIntegration: true,
 			nodeIntegrationInWorker: true,
 			contextIsolation: false,
-			enableRemoteModule: true,
 		},
 
 		// let the window get ready before we show it to the user...
@@ -295,9 +294,15 @@ app.on('window-all-closed', function(){
 //---------------------------------------------------------------------
 // start things up...
 
-;(ELECTRON_PACKAGED ? 
-		process.argv.length > 1 
-		: process.argv.length > 2) ?
+// Chromium flags and Finder launch tokens are not ImageGrid commands.
+// Preserve the executable (and the entry script in development) for ig.js.
+var offset = ELECTRON_PACKAGED ? 1 : 2
+var args = process.argv.slice(1)
+	.filter(function(arg){
+		return !/^(?:--(?:inspect(?:-brk)?|remote-debugging-port|user-data-dir|no-sandbox|disable-gpu|enable-logging)(?:=|$)|-psn_)/.test(arg) })
+process.argv.splice(1, process.argv.length, ...args)
+
+process.argv.length > offset ?
 	// got some arguments -- delegate to ig.js...
 	(require('./ig') 
 		&& global.START_GUI 
