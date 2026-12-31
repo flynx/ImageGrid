@@ -6,6 +6,16 @@ This is a selection of changes from Git history. Dates follow the author date of
 
 ## Current revision
 
+### Unreleased · Archive and selection fixes · 2026-12-31
+
+These fixes follow the `v4.0.16a` review build. Use the commit in the ZIP’s `INFO` file to identify a build. The earlier tagged ZIPs lack the fixes below.
+
+- Export a selection without passing hidden photos’ tags, marks or bookmarks to another card. Rescanning previews keeps the original path, even when a nested shoot uses the same filenames. Directory synchronization keeps named sorts and removes obsolete tag assignments. [`dbf2842b`](https://github.com/wotori/ImageGrid/commit/dbf2842bec04d8247bb22cbaa53d344beac1a4ae)
+- Keep Undo and Redo within their ribbon views. Save named and manual orders in their own collections. Restoring an earlier edit clears collections and orders that were added later. [`bcbecc6a`](https://github.com/wotori/ImageGrid/commit/bcbecc6ab0dea0e2c31a6f2dad9955a032967313) [`f1329580`](https://github.com/wotori/ImageGrid/commit/f1329580a96cb8f70146176956be6d9900b4d360)
+- Preserve a multi-card shoot across midnight, block indexing during an incomplete transfer and keep interrupted copies separate on retry. Check embedded previews against the source before reusing them. See the [transfer and recovery instructions](Archive/README.md). [`b28a4554`](https://github.com/wotori/ImageGrid/commit/b28a4554d5b417e4a909084bbe9b0de555eaec75)
+- Wait for generated previews before saving a CLI index and prevent automatic preview creation during `ig repair --ro`. [`14834a2f`](https://github.com/wotori/ImageGrid/commit/14834a2f87cf1cb7f1076d914da6002847e8b613)
+- Copy the correct pixels for filenames containing `%` and `#`. Warn before discarding a new sort or photo comment, even with no undo history. [`8d80b012`](https://github.com/wotori/ImageGrid/commit/8d80b01236adedca0cac3105d62134c649f18aae)
+
 ### 4.0.16a · 2026-12-31 · In review
 
 [Review the changes](https://github.com/wotori/ImageGrid/pull/1) · [Build the Viewer](Viewer/doc/build-review.md) · [Back up and recover an index](Viewer/doc/index-guide.md)
