@@ -129,3 +129,62 @@ test('read-only index checks report changes without saving', async () => {
 	}
 	assert.deepEqual(await check.call(context, {readOnly: true, linked: false}), [['frame']])
 })
+
+test('ribbon export waits for every selected real JPEG, including a rotated image', async t => {
+	const dir = await tempDir(t)
+	const ig = grid(dir)
+	const paths = Array.from({length:13}, (_, i) => dir + '/street ' + i + '.jpg')
+	for(const name of paths) await jpeg(name, 400)
+	ig.images = Images.fromArray(paths, dir)
+	ig.data = Data.fromArray(ig.images.keys())
+	const chosen = [ig.data.order[1], ig.data.order[6], ig.data.order[11]]
+	ig.data.shiftImageUp(chosen[0])
+	ig.images[chosen[0]].orientation = 90
+	const resize = load('features/sharp').Sharp.actions.makeResizedImage.func
+	ig.makeResizedImage = resize
+	const target = dir + '/ribbons'
+	await ig.exportImages(chosen, {path:target, 'export-mode':'resize', 'preview-size':200})
+	assert.deepEqual((await fs.readdir(target)).sort(), ['fav', 'street 11.jpg', 'street 6.jpg'])
+	assert.deepEqual(await fs.readdir(target + '/fav'), ['street 1.jpg'])
+	const photo = await sharp(target + '/fav/street 1.jpg').metadata()
+	assert.deepEqual([photo.width, photo.height], [50, 200])
+	assert.equal((await sharp(paths[1]).metadata()).width, 400)
+})
+
+test('a ribbon copy error reaches the caller and does not replace the target', async t => {
+	const {ig, dir, options, target} = await fixture(t)
+	await fs.mkdir(target)
+	await fs.writeFile(target + '/notes', 'keep')
+	await fs.unlink(dir + '/large.jpg')
+	await assert.rejects(ig.exportImages({...options, 'clean-target':true}), {code:'ENOENT'})
+	assert.deepEqual(await fs.readdir(target), ['notes'])
+})
+
+test('merged cards export independently readable files with distinct names and tags', async t => {
+	const dir = await tempDir(t)
+	const left = grid(dir + '/left')
+	const right = grid(dir + '/right')
+	for(const [card, size] of [[left,400],[right,600]]){
+		await fs.mkdir(card.location.path)
+		await jpeg(card.location.path + '/one.jpg', size)
+		await jpeg(card.location.path + '/preview.jpg', size / 2)
+		card.images[card.data.current].preview = {'300px':'preview.jpg'}
+	}
+	right.data.tag(['marked', 'bookmark'])
+	left.merge(left, right)
+	const target = dir + '/merged'
+	await left.exportIndex({path:target})
+	await fs.rename(dir + '/left', dir + '/unplugged-left')
+	await fs.rename(dir + '/right', dir + '/unplugged-right')
+	const json = (await file.loadIndex(target))[target]
+	const restored = left.prepareIndexForLoad(json, target)
+	const [a,b] = restored.data.order
+	assert.equal(restored.data.order.length, 2)
+	assert.deepEqual(restored.data.getTags(a), [])
+	assert.deepEqual(restored.data.getTags(b).sort(), ['bookmark','marked'])
+	for(const [gid, width] of [[a,400],[b,600]]){
+		const image = restored.images[gid]
+		assert.equal((await sharp(target + '/' + image.path).metadata()).width, width)
+		assert.equal((await sharp(target + '/' + image.preview['300px']).metadata()).width, width / 2)
+	}
+})

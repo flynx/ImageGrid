@@ -2249,7 +2249,7 @@ var FileSystemWriterActions = actions.Actions({
 					var to = exportPath(dir, img.path)
 					if(resize && original){
 						// Orientation is stored in the index, not baked into the pixels.
-						await that.makeResizedImage(gid, max_size, dir, {
+						await that.makeResizedImage('sync', gid, max_size, dir, {
 							name: img.path, transform: false, overwrite: false, logger })
 						await fse.access(to)
 					} else {
@@ -2271,14 +2271,6 @@ var FileSystemWriterActions = actions.Actions({
 				logger && logger.emit('error', err)
 				throw err }) }],
 
-	// XXX ASAP transform images on export when "copy best preview"...
-	// XXX ASAP test settings['export-mode'] = 'copy best match'
-	// XXX resolve env variables in path... (???)
-	// XXX report errors...
-	// XXX use tasks (???)
-	// XXX check global index ('%I') in crop...
-	// XXX make clean_target more error tolerant...
-	// XXX BUG: exporting and generating previews does odd things... (see keep)
 	exportImages: ['- File/Export/Export ribbons as directories',
 		core.doc`Export ribbons as directories
 
@@ -2341,144 +2333,52 @@ var FileSystemWriterActions = actions.Actions({
 						images
 						: [images] ) }
 
-			// XXX resolve env variables in path...
-			// 		...also add ImageGrid specifics: $IG_INDEX, ...
-			// XXX
-			path = path || './exported-dirs'
-			path = util.normalizePath(path)
-
-			// XXX resolve env variables in path...
-			// XXX
-
-			// resolve relative paths...
-			if(/^(\.\.?[\\\/]|[^\\\/])/.test(path) 
-					// and skip windows drives...
-					&& !/^[a-z]:[\\\/]/i.test(path)){
-				// XXX do we need to normalize???
-				path = this.location.path +'/'+ path }
-
-			var to_dir = path
-
-			// get/set the config data...
-			// XXX should this store the last set???
-			level_dir = level_dir === undefined ?
-				level_dir 
-				: (level_dir 
-					|| settings['level-directory-name'] 
-						|| 'fav')
-			size = size 
-				|| settings['preview-size'] 
-				|| 1000
+			size = size || settings['preview-size'] || 1000
 			var resize = this.makeResizedImage
 				&& settings['export-mode'] != 'copy best match'
-			pattern = pattern 
-				|| settings['preview-name-pattern'] 
-				|| EXPORT_PREVIEW_NAME
-			include_virtual = include_virtual === undefined ?
-				settings['include-virtual']
-				: include_virtual
-
-			// clear/backup target...
-			clean_target_dir = clean_target_dir === undefined ? 
-				settings['clean-target'] 
-				: clean_target_dir
-			clean_target_dir
-				&& fse.existsSync(to_dir)
-				&& this.backupDir(to_dir, logger)
-
-			// check if we have naming conflicts...
+			pattern = pattern || settings['preview-name-pattern'] || EXPORT_PREVIEW_NAME
+			include_virtual = include_virtual ?? settings['include-virtual']
+			clean_target_dir = clean_target_dir ?? settings['clean-target']
 			var conflicts = this.imageNameConflicts()
 
-			// XXX need to abort on fatal errors...
-			return Promise.all(this.data.ribbon_order
-				.slice()
-				.reverse()
-				.map(function(ribbon){
-					// NOTE: this is here to keep the specific path local to 
-					// 		this scope...
-					var img_dir = to_dir
+			return exportTo(this, path || './exported-dirs', clean_target_dir, logger, async function(dir){
+				var img_dir = dir
+				for(var ribbon of that.data.ribbon_order.slice().reverse()){
+					var row = that.data.ribbons[ribbon]
+					for(var gid of row){
+						if(gid == null || (images && !images.has(gid))){
+							continue }
+						var img = that.images[gid]
+						if(img.type == 'virtual' && !include_virtual){
+							continue }
+						var name = that.formatImageName(pattern, gid, {
+							len: row.len, total_len: that.data.length,
+							conflicts: conflicts && conflicts.conflicts,
+						}).replace(/^[/\\]+/, '')
+						if(img.type == 'virtual' && !pathlib.extname(name)){
+							name += '.txt' }
 
-					var res = ensureDir(pathlib.dirname(img_dir))
-						// XXX do we need error handling here???
-						.catch(function(err){
-							logger && logger.emit('error', err) })
-						.then(function(){
-							// XXX revise...
-							var len = that.data.ribbons[ribbon].len
-							var total_len = that.data.length
+						var to = exportPath(img_dir, name)
+						if(fse.existsSync(to)){
+							throw new Error('Export file already exists: '+ to) }
 
-							that.data.ribbons[ribbon].forEach(function(gid){
-								if(images != null
-										&& ! images.has(gid)){
-									return }
-
-								var img = that.images[gid]
-
-								// XXX get/form image name... 
-								// XXX might be a good idea to connect this to the info framework...
-								// XXX generate next name if write failed...
-								var name = that.formatImageName(pattern, 
-									gid, 
-									{
-										len: len,
-										total_len: total_len,
-										conflicts: conflicts.conflicts,
-									})
-
-								// handle virtual blocks...
-								if(img.type == 'virtual'){
-									name = (img.ext || pathlib.extname(name) != '') ? 
-										name 
-										: name +'.txt'
-									to = img_dir +'/'+ name
-
-									logger && logger.emit('queued', to)
-
-									var res = include_virtual 
-										&& !fse.existsSync(to)
-										&& outputFile(to, img.text || '')
-
-								// normal images (resize)...
-								} else if(resize){
-									// XXX should this be sync???
-									return that.makeResizedImage(gid, size, img_dir, { name, logger })
-
-								// normal images (copy)...
-								} else {
-									//*/
-									// NOTE: we are intentionally losing image dir 
-									// 		name here -- we do not need to preserve 
-									// 		topology when exporting...
-									var img_name = pathlib.basename(img.path || (img.name + img.ext))
-
-									// get best preview...
-									var from = (img.base_path || base_dir) 
-											+'/'
-											+ that.images.getBestPreview(gid, size).url
-
-									var to = img_dir +'/'+ name
-
-									logger && logger.emit('queued', to)
-
-									var res = !fse.existsSync(to)
-										&& copy(from, to) }
-
-								// destination exists...
-								if(!res){
-									logger && logger.emit('skipping', to)
-
-								} else {
-									return res 
-										.then(function(){
-											logger && logger.emit('done', to) })
-										.catch(function(err){
-											logger && logger.emit('error', err) }) } }) })
-
-					to_dir += level_dir != null ? 
-						'/'+level_dir
-						: ''
-
-					return res })) }],
+						if(img.type == 'virtual'){
+							await outputFile(to, img.text || '', {flag: 'wx'})
+						} else if(resize){
+							// The outer export owns scheduling and completion.
+							// Run each resize through the queue's direct mode.
+							await that.makeResizedImage('sync', gid, size, img_dir,
+								{ name, logger, overwrite: false })
+							await fse.access(to)
+						} else {
+							var preview = that.images.getBestPreview(gid, size)
+							var from = pathlib.resolve(img.base_path || base_dir, preview.url)
+							await copyExport(from, to, logger) } }
+					if(level_dir){
+						img_dir = exportPath(img_dir, level_dir) } }
+			}).catch(function(err){
+				logger && logger.emit('error', err)
+				throw err }) }],
 	exportImage: ['- File/Export/Export current image',
 		'exportImages: "current" ... -- '],
 })

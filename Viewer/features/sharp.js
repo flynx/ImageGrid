@@ -311,6 +311,10 @@ var SharpActions = actions.Actions({
 					]] }),
 			// do the actual resizing (global queue)...
 			function([source, to, image={}], size, _, options={}){
+				// The direct queue path preserves the session queue's nested
+				// tuple, while background dispatch already flattened it.
+				if(Array.isArray(source)){
+					;[source, to, image={}] = source }
 				// handle skipped items -- source, to and image are undefined...
 				if(source == null){
 					return undefined }
@@ -402,10 +406,10 @@ var SharpActions = actions.Actions({
 													&& this.rotate(image.orientation)
 												image.flipped
 													&& image.flipped.includes('horizontal')
-													&& this.flip() }
+													&& this.flip()
 												image.flipped
 													&& image.flipped.includes('vertical')
-													&& this.flop() 
+													&& this.flop() }
 											// XXX CROP
 											//if(crop){
 											//	// XXX
