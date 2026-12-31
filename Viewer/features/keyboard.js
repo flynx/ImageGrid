@@ -483,7 +483,6 @@ module.GLOBAL_KEYBOARD = {
 /*********************************************************************/
 // XXX add loading/storing of kb bindings...
 
-// XXX need a clean deep copy to restore...
 var KeyboardActions = actions.Actions({
 	config: {
 		// Sets the target element to which the keyboard event handler 
@@ -643,11 +642,10 @@ var KeyboardActions = actions.Actions({
 
 
 	// Key bindings ---------------------------------------------------
-	// XXX need a clean deep copy to restore...
 	resetKeyBindings: ['Interface/Restore default key bindings',
 		core.doc`Restore default keyboard bindings`,
 		function(){ 
-			thiis.__keyboard_config = GLOBAL_KEYBOARD }],
+			this.__keyboard_config = structuredClone(GLOBAL_KEYBOARD) }],
 	keyHandler: ['- Interface/Get or set key handler',
 		// XXX this is essentially a copy of the docs for keyboard.handler(..), 
 		// 		find a way to reuse...
@@ -939,7 +937,7 @@ module.Keyboard = core.ImageGridFeatures.Feature({
 		['start',
 			function(){
 				var that = this
-				this.__keyboard_config = this.keybindings || GLOBAL_KEYBOARD
+				this.__keyboard_config = this.keybindings || structuredClone(GLOBAL_KEYBOARD)
 
 				// string action call parser...
 				//this.parseStringHandler = this.parseStringAction
