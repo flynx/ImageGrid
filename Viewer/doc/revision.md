@@ -94,12 +94,12 @@ The [packaged test](../scripts/smoke-desktop.cjs) asserts isolation in the page,
 | --- | --- | --- |
 | Return to three picks from a shoot | [Save a collection](../features/collections.js) from the current view, a crop or the base. | Reuse that action. A saved shortlist should reopen with its original three frames even when the main sequence changes. |
 | Compare two sequences of the same picks | [Named orders](../features/sort.js) store image IDs. Loading an order skips removed frames and appends new ones. | Make the existing actions easier to find. Test switching between print and web sequences after adding one frame. |
-| Hand a laptop to a client | [The preview feature set](../features/meta.js) disables editing and collections. Cropping and temporary marks need their own policy. | Let the client browse, narrow the selection and mark picks. Check the archive is byte-identical after closing the session. |
+| Hand a laptop to a client | [The preview feature set](../features/meta.js) disables editing and collections. Cropping and temporary marks need their own policy. | The packaged test checks filtering and reopening, compares archive bytes, and verifies the editing state is intact. |
 | Keep a left-handed keyboard layout | [Bindings](../features/keyboard.js) can be edited and reset within a session. | Decide how to store per-profile overrides. A restart should preserve the custom keys and still pick up new defaults. |
 | Compare cards by folder | [File drop](../features/ui-drag-n-drop.js) loads an ordered list of photos. | Define how nested folders and empty directories map to ribbons. Test two cards with duplicate filenames and a stable order on reopen. |
 | Compare camera settings | [Metadata](../features/metadata.js) already uses `metadata-field-order`. | Try a preset putting shutter speed, aperture and ISO first. Verify missing fields and unlisted tags remain accessible. |
 
-**First question for the maintainer** — should temporary client picks disappear on close, or should the client be able to export a list to a separate file? This decision determines how a read-only review session can work without changing the source archive.
+**Client review** offers an explicit Copy list button. It puts the selection numbers and filenames on the clipboard, keeping paths private. Closing the window discards the picks.
 
 ## Archive checks
 

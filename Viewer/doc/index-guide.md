@@ -78,3 +78,14 @@ Run `ig collections=card --full` for the ID and title. Give either one to
 `ig export from=card "collection=Short list" to=./proofs`. A missing or
 unreadable collection stops the export. Open each card separately when
 working with multiple indexes.
+
+### Let someone review the current selection
+
+Choose **File → Client review** in the desktop app. The separate window
+uses the visible local photographs in sequence, starting at the current
+frame. Use **←** and **→** to browse, **Space** to pick or remove a photo
+and **Picks only** to narrow the view. **Copy list** places the original
+sequence numbers and filenames on the clipboard. **Esc** discards all
+temporary picks. The review window cannot save to the index. This is a
+courtesy viewing mode, not a way to lock the computer or protect a session
+after the window is closed.

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'self' 'unsafe-inline'; img-src file:; base-uri 'none'; form-action 'none'">
+<title>ImageGrid · Client review</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; height: 100vh; display: grid; grid-template-rows: auto 1fr auto;
+	font: 14px/1.5 system-ui, sans-serif; color: #eee; background: #191919 }
+header, footer, nav { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap }
+header, footer { padding: .9rem 1.25rem; justify-content: space-between }
+header { border-bottom: 1px solid #373737 }
+footer { border-top: 1px solid #373737 }
+small, output { color: #bababa; font-size: 13px }
+button { border: 1px solid #565656; padding: .42rem .85rem; border-radius: .4rem;
+	color: inherit; background: #282828; cursor: pointer; font: inherit }
+button:hover, button:focus-visible { border-color: #efc96a }
+button[aria-pressed=true] { background: #efc96a; color: #191919; border-color: transparent }
+button:disabled { opacity: .48; cursor: default }
+main { position: relative; min-height: 0; background: #111; overflow: hidden }
+img, #missing { position: absolute; top: 50%; left: 50%; translate: -50% -50% }
+img { object-fit: contain; image-orientation: none }
+#name { max-width: 42vw; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+</style>
+</head>
+<body>
+<header>
+<div><strong>Client review</strong><br><small>Temporary picks disappear when you close this window.</small></div>
+<nav>
+<button id="filter" disabled aria-pressed="false">Picks only (0)</button>
+<button id="copy" disabled>Copy list</button>
+<button id="close">Close</button>
+</nav>
+</header>
+<main><img alt=""><span id="missing" hidden>Photo unavailable</span></main>
+<footer>
+<div><div id="name"></div><output aria-live="polite"></output></div>
+<nav>
+<button id="prev" aria-label="Previous photo">←</button>
+<button id="pick" aria-pressed="false">Pick · Space</button>
+<button id="next" aria-label="Next photo">→</button>
+</nav>
+</footer>
+</body>
+</html>

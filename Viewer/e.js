@@ -237,6 +237,43 @@ ipcMain.on('confirmDiscard', function(event){
 		noLink: true,
 	}) === 1 })
 
+// Review receives a frozen selection of local filenames. The child has no
+// channel back to the edit session and never receives an index or commands.
+var review
+ipcMain.on('client-review', function(event, items, start){
+	if(!fromViewer(event) || !Array.isArray(items) || !items.length ||
+			!Number.isInteger(start) || start < 0 || start >= items.length){
+		return }
+	if(review && !review.isDestroyed()){
+		return review.focus() }
+	const photos = []
+	for(const item of items){
+		if(!item || typeof item.file !== 'string' || !path.isAbsolute(item.file) ||
+				typeof item.name !== 'string' || ![0,90,180,270].includes(item.angle)){
+			return }
+		photos.push({
+			url: url.pathToFileURL(item.file).href,
+			name: path.basename(item.name),
+			angle: item.angle, x:item.horizontal ? -1 : 1, y:item.vertical ? -1 : 1,
+		}) }
+	const child = review = new BrowserWindow({
+		parent: WIN, modal:true, show:false, width:1040, height:760,
+		minWidth:480, minHeight:360, backgroundColor:'#191919',
+		webPreferences: {
+			sandbox:true, contextIsolation:true, nodeIntegration:false,
+			preload:path.join(__dirname,'review.js'),
+		},
+	})
+	child.setMenu(null)
+	child.webContents.setWindowOpenHandler(() => ({action:'deny'}))
+	child.webContents.on('will-navigate', event => event.preventDefault())
+	child.once('closed', () => { if(review === child){ review = null } })
+	child.webContents.once('did-finish-load', () => {
+		child.webContents.send('review-photos',photos,start)
+		child.show() })
+	child.loadURL(url.pathToFileURL(path.join(__dirname,'review.html')).href)
+})
+
 // Window states...
 ipcMain.on('show', function(event){
 	if(!fromViewer(event)){

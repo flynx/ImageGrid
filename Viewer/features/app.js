@@ -342,6 +342,30 @@ var ElectronHostActions = actions.Actions({
 			if(action == '?'){
 				return document.appDevTools }
 			electron.ipcRenderer.send('openDevTools') }],
+	clientReview: ['File/Client review',
+		core.doc`Review visible local photos with temporary picks.
+			Use Left and Right to browse and Space to pick. Copy the
+			list before closing to keep it. The index is never changed.`,
+		function(){
+			var photos = []
+			var start = 0
+			for(var gid of this.data.getImages()){
+				var img = this.images[gid]
+				var preview = img && this.images.getBestPreview(gid, 2048)
+				if(!preview?.url || /^(?:data:|blob:|[a-z]+:\/\/)/i.test(preview.url)){
+					continue }
+				if(gid === this.current){ start = photos.length }
+				photos.push({
+					file: pathlib.resolve(img.base_path || this.location.path || '.',preview.url),
+					name: pathlib.basename(img.path || preview.url),
+					angle: Number(img.orientation) || 0,
+					horizontal: !!img.flipped?.includes('horizontal'),
+					vertical: !!img.flipped?.includes('vertical'),
+				}) }
+			if(!photos.length){
+				return window.alert('Open local photos to start a client review.') }
+			electron.ipcRenderer.send('client-review',photos,start) }],
+
 	showInFolder: ['File|Image/Show in $folder',
 		function(image){
 			var img = this.images[this.data.getImage(image)]

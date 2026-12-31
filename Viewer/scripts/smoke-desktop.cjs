@@ -183,6 +183,7 @@ async function test(){
 			} finally {
 				ig.toggleSlideshow('off') } })
 		assert.deepEqual(playback, ['paused', 'running', 'paused', 'paused'])
+		await checkClientReview(app, viewer, result.dir)
 		await checkDroppedFiles(page, viewer, home, result.dir)
 		console.log('Desktop package verified on', process.platform, process.arch)
 	} finally {
@@ -243,6 +244,47 @@ async function checkDroppedFiles(page, viewer, home, source){
 		assert.deepEqual(fs.readFileSync(path.join(dest, name)),
 			fs.readFileSync(path.join(source, ['red.jpg', 'blue.jpg'][i]))) }
 	console.log('Reopened dropped photos with duplicate names offline')
+}
+
+async function checkClientReview(app, viewer, dir){
+	const snapshot = () => fs.readdirSync(dir,{recursive:true}).sort()
+		.filter(file => fs.statSync(path.join(dir,file)).isFile())
+		.map(file => [file,fs.readFileSync(path.join(dir,file))])
+	const before = snapshot()
+	const session = await viewer.evaluate(() => [ig.current, ig.data.json(), ig.changes])
+	const open = async () => {
+		const [child] = await Promise.all([
+			app.waitForEvent('window',{timeout:10000}),
+			viewer.evaluate(() => { ig.clientReview() }),
+		])
+		await child.locator('#pick').waitFor()
+		await child.waitForFunction(() => document.querySelector('img')?.naturalWidth > 0,
+			null, {timeout:5000})
+		return child }
+	const child = await open()
+	assert.deepEqual(await child.evaluate(() => [typeof require,typeof process,typeof ig]),
+		['undefined','undefined','undefined'])
+	assert.equal(await (await app.browserWindow(child)).evaluate(w =>
+		w.webContents.getLastWebPreferences().sandbox), true)
+	const original = await child.locator('#name').textContent()
+	await child.keyboard.press('Space')
+	await child.keyboard.press('ArrowRight')
+	assert.notEqual(await child.locator('#name').textContent(),original)
+	await child.locator('#filter').click()
+	assert.equal(await child.locator('#name').textContent(),original)
+	assert.equal(await child.locator('output').textContent(),'1 / 1')
+	await child.keyboard.press('Space')
+	assert.ok(await child.locator('#filter').isDisabled())
+	await child.keyboard.press('Space')
+	const closed = child.waitForEvent('close')
+	await child.keyboard.down('Escape').catch(err => { if(!child.isClosed()){ throw err } })
+	await closed
+	const reopened = await open()
+	assert.ok(await reopened.locator('#copy').isDisabled())
+	await reopened.close()
+	assert.deepEqual(await viewer.evaluate(() => [ig.current, ig.data.json(), ig.changes]),session)
+	assert.deepEqual(snapshot(),before)
+	console.log('Client picks left the source and editor unchanged')
 }
 
 test().catch(err => {

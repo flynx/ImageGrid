@@ -50,8 +50,8 @@ function desktop(){
 	vm.runInNewContext(fs.readFileSync(main, 'utf8'), context)
 	const [splash, viewer] = windows
 	const sender = viewer.webContents
-	function send(name, source=sender, frame=source.mainFrame){
-		ipcMain.emit(name, {sender:source, senderFrame:frame})
+	function send(name, source=sender, frame=source.mainFrame,...args){
+		ipcMain.emit(name, {sender:source, senderFrame:frame},...args)
 	}
 	return {windows, splash, viewer, send, timers}
 }
@@ -103,4 +103,20 @@ test('desktop content cannot start a second window or navigate the privileged pr
 		let blocked = false
 		viewer.webContents.emit(event, {preventDefault(){ blocked = true }})
 		assert.ok(blocked) }
+})
+
+test('only the viewer can open a sandboxed client review for local photos', () => {
+	const {windows, splash, viewer, send} = desktop()
+	const items = [{name:'frame.jpg',file:path.resolve('frame.jpg'),angle:0}]
+	const main = viewer.webContents
+	send('client-review',splash.webContents,undefined,items,0)
+	send('client-review',main,{},items,0)
+	send('client-review',main,undefined,[{...items[0],file:'relative'}],0)
+	assert.equal(windows.length,2)
+	send('client-review',main,undefined,items,0)
+	assert.equal(windows.length,3)
+	assert.equal(windows[2].options.webPreferences.sandbox,true)
+	assert.equal(windows[2].options.webPreferences.nodeIntegration,false)
+	send('openDevTools',windows[2].webContents)
+	assert.ok(!viewer.tools)
 })
