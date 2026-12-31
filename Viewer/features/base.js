@@ -887,6 +887,31 @@ var undoVerticalShift = {
 }
 
 
+// A repeated edge shortcut must neither advance focus nor consume undo.
+var shiftToEdge = function(edge){
+	function canMove(data, target){
+		var destination = data.getRibbon(edge)
+		return destination != null && data.normalizeGIDs(target ?? data.current)
+			.some(function(gid){
+				var source = gid != null && data.getRibbon(gid)
+				return !!source && source != destination }) }
+
+	return [{
+		...undoVerticalShift,
+		mode: function(target){
+			return !canMove(this.data, target) && 'disabled' },
+		undoable: function(entry){
+			return !!entry.sources
+				|| (canMove(this.data, entry.args[0])
+					&& undoVerticalShift.undoable.call(this, entry)) },
+	}, function(target){
+		if(!canMove(this.data, target)){
+			return }
+		var next = target == null && this.getNextFocused(this.current)
+		this.shiftImageTo(target ?? this.current, edge, 'vertical')
+		target == null && this.focusImage(next) }] }
+
+
 var BaseEditActions = 
 module.BaseEditActions = 
 actions.Actions({
@@ -1017,17 +1042,9 @@ actions.Actions({
 			this.data.shiftImageRight(target) 
 			this.focusImage() }],
 	shiftImageToTop: ['Edit|Image/Shift image to top ribbon',
-		undoVerticalShift,
-		function(target){
-			var next = target == null && this.getNextFocused(this.current)
-			this.shiftImageTo(target ?? this.current, 0, 'vertical')
-			target == null && this.focusImage(next) }],
+		...shiftToEdge(0)],
 	shiftImageToBottom: ['Edit|Image/Shift image to bottom ribbon',
-		undoVerticalShift,
-		function(target){
-			var next = target == null && this.getNextFocused(this.current)
-			this.shiftImageTo(target ?? this.current, -1, 'vertical')
-			target == null && this.focusImage(next) }],
+		...shiftToEdge(-1)],
 		/*
 		shiftImageToBase: ['Edit|Image/Shift image to base robbon',
 			function(){}],

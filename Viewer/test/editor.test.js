@@ -168,3 +168,32 @@ test('visible endpoints do not materialize the complete sequence for navigation'
 	bounds(ig, 'a', 'e')
 	assert.ok(getImages.mock.calls.every(call => call.arguments[0] != 'loaded'))
 })
+
+for(const [action, end] of [['shiftImageToTop', 'a'], ['shiftImageToBottom', 'e']]){
+	test(action + ' on the destination ribbon leaves focus, history and edits untouched', () => {
+		const ig = threeRibbons()
+		ig[action]('c')
+		ig.focusImage(end)
+		ig.markChanged('none')
+		const before = state(ig)
+		ig[action]()
+		ig[action]('c')
+		assert.deepEqual(state(ig), before)
+		assert.equal(ig.changes, false)
+		assert.equal(ig.journal.length, 1)
+		ig.undo()
+		assert.deepEqual(ribbons(ig), [['a'], ['b', 'c', 'd'], ['e']])
+	})
+}
+
+test('edge shortcuts on a single ribbon leave redo available', () => {
+	const ig = editor()
+	ig.shiftImageUp()
+	ig.undo()
+	const before = state(ig)
+	ig.shiftImageToTop()
+	ig.shiftImageToBottom()
+	assert.deepEqual(state(ig), before)
+	ig.redo()
+	assert.deepEqual(ribbons(ig), [['c'], ['a', 'b', 'd', 'e']])
+})
