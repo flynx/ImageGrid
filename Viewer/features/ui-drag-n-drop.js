@@ -33,6 +33,7 @@ module.DragAndDrop = core.ImageGridFeatures.Feature({
 			var webUtils = this.runtime.electron && requirejs('electron').webUtils
 			this.__stopDrop && this.__stopDrop()
 
+			var latest
 			function handleDrop(evt){
 				evt.stopPropagation()
 				evt.preventDefault()
@@ -41,26 +42,32 @@ module.DragAndDrop = core.ImageGridFeatures.Feature({
 				if(!files.length){
 					return }
 
-				// Electron returns an empty path for in-memory files. Associate
-				// FileReader results by position so duplicate names stay distinct.
+				var token = latest = {}
 				var paths = files.map(function(file){
 					return webUtils ? webUtils.getPathForFile(file) : file.path })
-				that.loadURLs(files.map(function(file, i){
-					return paths[i] || file.name }))
-				var images = that.images
-				var ids = images.keys()
-				files.forEach(function(file, i){
-					if(paths[i]){
-						return }
-					var gid = ids[i]
-					var reader = new FileReader()
-					reader.onload = function(){
-						if(that.images === images && images[gid]){
-							images[gid].path = reader.result
-							that.ribbons.updateImage(gid) } }
-					reader.onerror = function(){
-						console.error('Cannot read dropped image:', file.name, reader.error) }
-					reader.readAsDataURL(file) }) }
+				if(paths.every(Boolean)){
+					return that.loadURLs(paths) }
+
+				// Don't let the browser request a local filename from the host.
+				// Keep the previous session intact until every file is readable.
+				var previous = that.images
+				Promise.all(files.map(function(file, i){
+					return paths[i] || new Promise(function(resolve, reject){
+						var reader = new FileReader()
+						reader.onload = function(){ resolve(reader.result) }
+						reader.onerror = reader.onabort = function(){
+							reject(reader.error || new Error('Cannot read ' + file.name)) }
+						reader.readAsDataURL(file) }) }))
+					.then(function(urls){
+						if(latest !== token || that.images !== previous){
+							return }
+						var session = that.dataFromURLs(files.map(function(file, i){
+							return paths[i] || file.name }))
+						session.images.keys().forEach(function(gid, i){
+							session.images[gid].path = urls[i] })
+						that.load(session) })
+					.catch(function(err){
+						console.error('Cannot open dropped images:', err) }) }
 
 			function handleDragOver(evt){
 				evt.stopPropagation()
@@ -70,6 +77,7 @@ module.DragAndDrop = core.ImageGridFeatures.Feature({
 			viewer.addEventListener('dragover', handleDragOver)
 			viewer.addEventListener('drop', handleDrop)
 			this.__stopDrop = function(){
+				latest = null
 				viewer.removeEventListener('dragover', handleDragOver)
 				viewer.removeEventListener('drop', handleDrop) } }],
 		['stop', function(){
