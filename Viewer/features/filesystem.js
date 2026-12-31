@@ -1702,6 +1702,13 @@ async function physicalPath(path){
 // pointing to missing files. Only merge mode writes to an existing directory.
 async function exportTo(context, path, clean, logger, write){
 	var source = context.location.path
+	// Export can yield while resolving paths or writing any one photo.
+	// Never resume against a different archive with matching IDs.
+	var images = context.images
+	var data = context.data
+	var checkSession = function(){
+		if(context.images !== images || context.data !== data || context.location.path !== source){
+			throw new Error('The active archive changed during export. Please retry.') } }
 	var target = pathlib.resolve(source || '.', path)
 	var roots = context.location.loaded || [source]
 	var realTarget = await physicalPath(target)
@@ -1725,18 +1732,21 @@ async function exportTo(context, path, clean, logger, write){
 				var path = pathlib.resolve(img.base_path || source || '.', name)
 				if(isInside(target, path) || isInside(realTarget, await physicalPath(path))){
 					conflict() } } }
-		var records = Object.values(context.images || {})
+		var records = Object.values(images || {})
 		for(var i = 0; i < records.length; i += 64){
 			await Promise.all(records.slice(i, i + 64).map(check)) } }
 	if(exists && !(await fse.lstat(target)).isDirectory()){
 		throw new Error('Not an export directory: '+ target) }
 	if(exists && !clean){
-		return write(target) }
+		checkSession()
+		return write(target, checkSession) }
 
 	await ensureDir(pathlib.dirname(target))
 	var staging = await fse.mkdtemp(target +'.export-')
 	try {
-		var result = await write(staging)
+		checkSession()
+		var result = await write(staging, checkSession)
+		checkSession()
 		var backup = exists && context.backupDir(target, logger)
 		try {
 			await fse.move(staging, target)
@@ -1985,9 +1995,6 @@ var FileSystemWriterActions = actions.Actions({
 			var conflicts = data.conflicts
 
 			return pattern
-				// file name...
-				.replace(/%n/, name.replace(ext, ''))
-
 				// gid...
 				.replace(/%gid/, gid)
 				// XXX get the correct short gid length...
@@ -2048,6 +2055,8 @@ var FileSystemWriterActions = actions.Actions({
 						return (offset == 0 ? '' : '/') 
 							+(new Array(r_len - r*1 - 1)).fill(level).join('/')
 							+(match.length + offset == str.length ? '' : '/') })
+				// Insert the literal filename last so %i, $& etc. remain part of it.
+				.replace(/%n/, function(){ return pathlib.basename(name, ext) })
 
 				+ to_ext }],
 	formatImageNameIter: ['- File/Format image filename (iter)',
@@ -2231,17 +2240,18 @@ var FileSystemWriterActions = actions.Actions({
 			var conflicts = this.imageNameConflicts()
 			var pattern = this.config['export-conflicting-image-name'] || '%n%(-%g)c'
 
-			return exportTo(this, path || './exported', clean_target_dir, logger, async function(dir){
+			return exportTo(this, path || './exported', clean_target_dir, logger, async function(dir, checkSession){
 				var index_path = exportPath(dir, that.config['index-dir'])
 				if(await file.hasIndex(dir, that.config['index-dir'])){
 					throw new Error('Export index already exists in '+ dir
 						+'. Select a new folder or enable Clean target to keep a backup.') }
 				var destinations = new Set()
 				for(var gid of gids){
+					checkSession()
 					var img = json.images[gid] = images[gid]
 					if(!img){
 						throw new Error('Missing image record: '+ gid) }
-					var base = img.base_path || that.location.path
+					var base = img.base_path || that.location.path || '.'
 					delete img.base_path
 					if(img.type == 'virtual'){
 						continue }
@@ -2303,7 +2313,7 @@ var FileSystemWriterActions = actions.Actions({
 					if(resize && original){
 						// Orientation is stored in the index, not baked into the pixels.
 						await that.makeResizedImage('sync', gid, max_size, dir, {
-							name: img.path, transform: false, overwrite: false, logger })
+							name: img.path, literalName: true, transform: false, overwrite: false, logger })
 						await fse.access(to)
 					} else {
 						await copyExport(pathlib.resolve(base, primary), to, logger) }
@@ -2314,6 +2324,7 @@ var FileSystemWriterActions = actions.Actions({
 						await copyExport(pathlib.resolve(base, preview),
 							exportPath(dir, previews[size]), logger) } }
 
+				checkSession()
 				var index = that.prepareIndexForWrite(json, true)
 				await file.writeIndex(index.index, index_path, index.date,
 					that.config['index-filename-template'], logger, {createOnly:true})
@@ -2393,13 +2404,15 @@ var FileSystemWriterActions = actions.Actions({
 			clean_target_dir = clean_target_dir ?? settings['clean-target']
 			var conflicts = this.imageNameConflicts()
 
-			return exportTo(this, path || './exported-dirs', clean_target_dir, logger, async function(dir){
+			return exportTo(this, path || './exported-dirs', clean_target_dir, logger, async function(dir, checkSession){
 				var img_dir = dir
 				for(var ribbon of that.data.ribbon_order.slice().reverse()){
+					checkSession()
 					var row = that.data.ribbons[ribbon]
 					for(var gid of row){
 						if(gid == null || (images && !images.has(gid))){
 							continue }
+						checkSession()
 						var img = that.images[gid]
 						if(img.type == 'virtual' && !include_virtual){
 							continue }
@@ -2420,11 +2433,11 @@ var FileSystemWriterActions = actions.Actions({
 							// The outer export owns scheduling and completion.
 							// Run each resize through the queue's direct mode.
 							await that.makeResizedImage('sync', gid, size, img_dir,
-								{ name, logger, overwrite: false })
+								{ name, literalName: true, logger, overwrite: false })
 							await fse.access(to)
 						} else {
 							var preview = that.images.getBestPreview(gid, size)
-							var from = pathlib.resolve(img.base_path || base_dir, preview.url)
+							var from = pathlib.resolve(img.base_path || base_dir || '.', preview.url)
 							await copyExport(from, to, logger) } }
 					if(level_dir){
 						img_dir = exportPath(img_dir, level_dir) } }

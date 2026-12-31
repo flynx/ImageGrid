@@ -326,3 +326,57 @@ test('all eight EXIF orientations export the same pixels as an oriented original
 		assert.equal((await out.metadata()).orientation || 1, 1)
 	}
 })
+
+test('switching archives while exporting cannot substitute a same-name photo', async t => {
+	const {ig, dir, target} = await fixture(t)
+	const other = dir + '/other'
+	await fs.mkdir(other)
+	await jpeg(other + '/one.jpg', 310)
+	const next = grid(other)
+	const pending = ig.exportImages({path:target, 'export-mode':'copy best match'})
+	ig.images = next.images
+	ig.data = next.data
+	ig.location.path = other
+	await assert.rejects(pending, /changed during export/)
+	await assert.rejects(fs.access(target), {code:'ENOENT'})
+})
+
+test('resizing a dropped absolute path treats the photo name as literal', async t => {
+	const {ig, dir, target} = await fixture(t)
+	const name = '100%n %i #$&.jpg'
+	await jpeg(dir + '/' + name, 400)
+	ig.loadURLs([dir + '/' + name])
+	ig.makeResizedImage = load('features/sharp').Sharp.actions.makeResizedImage.func
+	await ig.exportIndex({path:target, 'export-mode':'resize'}, 200)
+	const image = await exported(target, ig.data.current)
+	assert.equal(image.path, name)
+	assert.equal((await sharp(target + '/' + name).metadata()).width, 200)
+})
+
+test('ribbon resize leaves pattern characters inside a filename alone', async t => {
+	const {ig, dir, target} = await fixture(t)
+	const name = '100%n %i #$&.jpg'
+	await jpeg(dir + '/' + name, 400)
+	ig.loadURLs([dir + '/' + name])
+	ig.makeResizedImage = load('features/sharp').Sharp.actions.makeResizedImage.func
+	await ig.exportImages({path:target, 'export-mode':'resize', 'preview-size':200})
+	assert.deepEqual(await fs.readdir(target), [name])
+	assert.equal((await sharp(target + '/' + name).metadata()).width, 200)
+})
+
+test('changing archives after a resize keeps the existing export intact', async t => {
+	const {ig, dir, target} = await fixture(t)
+	await fs.mkdir(target)
+	await fs.writeFile(target + '/notes', 'keep')
+	const resize = load('features/sharp').Sharp.actions.makeResizedImage.func
+	ig.makeResizedImage = async function(...args){
+		await resize.apply(ig, args)
+		ig.location.path = dir + '/next'
+	}
+	await assert.rejects(ig.exportIndex({
+		path:target, 'export-mode':'resize', 'clean-target':true,
+	}, 200), /changed during export/)
+	assert.deepEqual(await fs.readdir(target), ['notes'])
+	assert.equal(await fs.readFile(target + '/notes', 'utf8'), 'keep')
+	assert.equal((await fs.readdir(dir)).some(name => name.includes('.export-')), false)
+})

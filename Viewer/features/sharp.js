@@ -290,14 +290,17 @@ var SharpActions = actions.Actions({
 						return runner.SKIP }
 					return [[
 						// source...
-						this.getImagePath(gid),
+						// A dropped file has a native path. URL escaping would
+						// change literal percent signs and hashes on disk.
+						options.literalName ?
+							pathlib.resolve(image.base_path || this.location.path || '.', image.path)
+							: this.getImagePath(gid),
 						// target...
 						pathlib.resolve(
-							this.location.path,
+							this.location.path || '.',
 							pathlib.join(
-								path, 
-								// if name is not a pattern do not re-format it...
-								name.includes('%') ?
+								path,
+								!options.literalName && name.includes('%') ?
 									this.formatImageName(name, gid, data || {})
 									: name)),
 						// image data...
