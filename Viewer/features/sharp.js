@@ -405,10 +405,10 @@ var SharpActions = actions.Actions({
 												image.orientation
 													&& this.rotate(image.orientation)
 												image.flipped
-													&& image.flipped.includes('horizontal')
+													&& image.flipped.includes('vertical')
 													&& this.flip()
 												image.flipped
-													&& image.flipped.includes('vertical')
+													&& image.flipped.includes('horizontal')
 													&& this.flop() }
 											// XXX CROP
 											//if(crop){
@@ -421,7 +421,10 @@ var SharpActions = actions.Actions({
 											fit: fit,
 											withoutEnlargement: !enlarge,
 										})
-										.withMetadata()
+										// Once the edit is baked into the pixels, leaving
+										// EXIF orientation intact applies the transform twice.
+										.withMetadata(transform && (image.orientation != null || image.flipped)
+											? {orientation: 1} : {})
 										.toFile(to) 
 										.then(function(){
 											// XXX what should we return???

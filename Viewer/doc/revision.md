@@ -13,6 +13,10 @@ Start with the [three-photo exercise](build-review.md#a-quick-manual-check) on a
 | Mark a frame, open metadata, then change focus while the read is pending. | The marks stay on the original. A readable XMP sidecar overrides matching embedded fields. A broken sidecar leaves embedded data usable. A failed full read preserves the partial cache. | [Metadata](../test/metadata.test.js) |
 | Ask the CLI for help, list nested indexes and update an existing shoot twice. | Help is read-only. Errors set the exit status. Repeated updates keep the original selection and add new files once. | [CLI](../test/cli.test.js) |
 
+## Mirrored photographs
+
+Earlier builds displayed and exported a horizontal flip as a vertical one and vice versa. The Viewer, clipboard and resized ribbon exports now agree with EXIF mirroring. This changes how an existing single-axis flip looks. Check photographs that were manually flipped to compensate. The index values and original file bytes are unchanged. Resized ribbon exports that bake a transform into the pixels reset the output orientation to 1. The [pixel test](../test/export.test.js) covers all eight EXIF orientations.
+
 ## Disk compatibility and rollback
 
 [Format tests](../test/formats.test.js) cover the 147-photo Gen1 sample, 1.0, numeric 2.0 ribbons, 3.0 tags, 3.1, the historical `varsion` spelling and loose image lists. An explicit unknown version fails before conversion. This remains a 3.1 writer. These fixtures cannot establish compatibility with every historical archive.

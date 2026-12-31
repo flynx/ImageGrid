@@ -326,36 +326,32 @@ stretching in width... */
 }
 
 
-/* Flipped vertically only... */
-/* NOTE: wee need to do all possible combinations here as we can't 
- 	combine different parts of a transform attr from different 
- 	classes */
-.image[flipped*="vertical"] {
-	transform: rotate(0deg) scaleY(1) scaleX(-1);
-}
-.image[orientation="90"][flipped="vertical"] {
-	transform: rotate(90deg) scaleY(1) scaleX(-1)
-}
-.image[orientation="180"][flipped="vertical"] {
-	transform: rotate(180deg) scaleY(1) scaleX(-1)
-}
-.image[orientation="270"][flipped="vertical"] {
-	transform: rotate(270deg) scaleY(1) scaleX(-1)
-}
-
-
-/* Flipped horizontally only... */
+/* Flip on the source image axes before rotating it, matching EXIF,
+   clipboard copy and resized exports. */
 .image[flipped*="horizontal"] {
-	transform: rotate(0deg) scaleY(-1) scaleX(1);
+	transform: rotate(0deg) scaleX(-1);
 }
 .image[orientation="90"][flipped="horizontal"] {
-	.transform(90deg, -1)
+	transform: rotate(90deg) scaleX(-1);
 }
 .image[orientation="180"][flipped="horizontal"] {
-	.transform(180deg, -1)
+	transform: rotate(180deg) scaleX(-1);
 }
 .image[orientation="270"][flipped="horizontal"] {
-	.transform(270deg, -1)
+	transform: rotate(270deg) scaleX(-1);
+}
+
+.image[flipped*="vertical"] {
+	transform: rotate(0deg) scaleY(-1);
+}
+.image[orientation="90"][flipped="vertical"] {
+	transform: rotate(90deg) scaleY(-1);
+}
+.image[orientation="180"][flipped="vertical"] {
+	transform: rotate(180deg) scaleY(-1);
+}
+.image[orientation="270"][flipped="vertical"] {
+	transform: rotate(270deg) scaleY(-1);
 }
 
 /* Flipped vertically and horizontally... */

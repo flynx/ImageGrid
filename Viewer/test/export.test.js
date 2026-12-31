@@ -301,3 +301,28 @@ test('merging files cannot silently replace an unrelated index with different na
 	assert.deepEqual(await fs.readdir(target), ['.ImageGrid'])
 	assert.deepEqual(await fs.readdir(index), ['20260101000000-images.json'])
 })
+
+test('all eight EXIF orientations export the same pixels as an oriented original', async t => {
+	const dir = await tempDir(t)
+	const ig = grid(dir)
+	const name = dir + '/corners.png'
+	const {Sharp, normalizeOrientation} = load('features/sharp')
+	ig.makeResizedImage = Sharp.actions.makeResizedImage.func
+	ig.images = Images.fromArray([name], dir)
+	ig.data = Data.fromArray(ig.images.keys())
+	const pixels = Buffer.from([255,0,0, 0,255,0, 0,0,255, 0,255,255, 255,0,255, 255,255,0])
+	for(let orientation=1; orientation<=8; orientation++){
+		await sharp(pixels, {raw:{width:3, height:2, channels:3}})
+			.withMetadata({orientation}).png().toFile(name)
+		const expected = await sharp(name).autoOrient().raw().toBuffer({resolveWithObject:true})
+		Object.assign(ig.images[ig.data.current], normalizeOrientation(orientation))
+		const dest = path.join(dir, 'out-' + orientation)
+		await ig.exportImages({path:dest, 'export-mode':'resize', 'preview-size':3})
+		const out = sharp(path.join(dest, 'corners.png'))
+		const actual = await out.raw().toBuffer({resolveWithObject:true})
+		assert.deepEqual(actual.data, expected.data, 'EXIF orientation ' + orientation)
+		assert.equal(actual.info.width, expected.info.width)
+		assert.equal(actual.info.height, expected.info.height)
+		assert.equal((await out.metadata()).orientation || 1, 1)
+	}
+})

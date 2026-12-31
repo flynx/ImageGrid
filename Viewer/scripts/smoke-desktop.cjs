@@ -42,6 +42,23 @@ async function test(){
 			if(!page){ await delay(50) } }
 		assert.ok(page, 'The main window never opened')
 		await page.waitForFunction(() => window.ig && ig.isReady() && ig.ribbons && ig.data)
+		// Check image transforms in the actual packaged stylesheet. A solid
+		// color photo and dimensions alone cannot reveal an inverted axis.
+		const matrices = await page.evaluate(() => {
+			const image = document.createElement('div')
+			image.className = 'image'
+			image.style.transition = 'none'
+			document.body.append(image)
+			try {
+				return [[0,'horizontal'], [0,'vertical'], [90,'horizontal'], [90,'vertical']]
+					.map(([angle, flip]) => {
+						image.setAttribute('orientation', angle)
+						image.setAttribute('flipped', flip)
+						const m = new DOMMatrix(getComputedStyle(image).transform)
+						return [m.a, m.b, m.c, m.d].map(n => Math.round(n) || 0) })
+			} finally {
+				image.remove() } })
+		assert.deepEqual(matrices, [[-1,0,0,1], [1,0,0,-1], [0,-1,-1,0], [0,1,1,0]])
 		// Intercept only the native confirmation dialog in this test process.
 		// Cancel must leave the unsaved session running and able to save.
 		await app.evaluate(({dialog}) => {

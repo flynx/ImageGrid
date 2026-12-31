@@ -890,36 +890,32 @@ stretching in width... */
 }
 
 
-/* Flipped vertically only... */
-/* NOTE: wee need to do all possible combinations here as we can't 
- 	combine different parts of a transform attr from different 
- 	classes */
-.image[flipped*="vertical"] {
-	transform: rotate(0deg) scaleY(1) scaleX(-1);
-}
-.image[orientation="90"][flipped="vertical"] {
-	transform: rotate(90deg) scaleY(1) scaleX(-1)
-}
-.image[orientation="180"][flipped="vertical"] {
-	transform: rotate(180deg) scaleY(1) scaleX(-1)
-}
-.image[orientation="270"][flipped="vertical"] {
-	transform: rotate(270deg) scaleY(1) scaleX(-1)
-}
-
-
-/* Flipped horizontally only... */
+/* Flip on the source image axes before rotating it, matching EXIF,
+   clipboard copy and resized exports. */
 .image[flipped*="horizontal"] {
-	transform: rotate(0deg) scaleY(-1) scaleX(1);
+	transform: rotate(0deg) scaleX(-1);
 }
 .image[orientation="90"][flipped="horizontal"] {
-	.transform(90deg, -1)
+	transform: rotate(90deg) scaleX(-1);
 }
 .image[orientation="180"][flipped="horizontal"] {
-	.transform(180deg, -1)
+	transform: rotate(180deg) scaleX(-1);
 }
 .image[orientation="270"][flipped="horizontal"] {
-	.transform(270deg, -1)
+	transform: rotate(270deg) scaleX(-1);
+}
+
+.image[flipped*="vertical"] {
+	transform: rotate(0deg) scaleY(-1);
+}
+.image[orientation="90"][flipped="vertical"] {
+	transform: rotate(90deg) scaleY(-1);
+}
+.image[orientation="180"][flipped="vertical"] {
+	transform: rotate(180deg) scaleY(-1);
+}
+.image[orientation="270"][flipped="vertical"] {
+	transform: rotate(270deg) scaleY(-1);
 }
 
 /* Flipped vertically and horizontally... */
@@ -1021,9 +1017,9 @@ stretching in width... */
 	box-shadow: 0px 0px 7px 0px black;
 }
 .marks-visible.viewer .marked.image[orientation="270"][flipped*="vertical"][flipped*="horizontal"]:after,
-.marks-visible.viewer .marked.image:not([orientation])[flipped*="vertical"]:after,
-.marks-visible.viewer .marked.image[orientation="0"][flipped*="vertical"]:after,
-.marks-visible.viewer .marked.image[orientation="180"][flipped="horizontal"]:after,
+.marks-visible.viewer .marked.image:not([orientation])[flipped*="horizontal"]:after,
+.marks-visible.viewer .marked.image[orientation="0"][flipped*="horizontal"]:after,
+.marks-visible.viewer .marked.image[orientation="180"][flipped="vertical"]:after,
 .marks-visible.viewer .marked.image[orientation="90"]:not([flipped]):after {
 	top: @ribbon-mark-offset;
 	bottom: auto;
@@ -1032,8 +1028,8 @@ stretching in width... */
 }
 .marks-visible.viewer .marked.image:not([orientation])[flipped*="vertical"][flipped*="horizontal"]:after,
 .marks-visible.viewer .marked.image[orientation="0"][flipped*="vertical"][flipped*="horizontal"]:after,
-.marks-visible.viewer .marked.image[orientation="270"][flipped="vertical"]:after,
-.marks-visible.viewer .marked.image[orientation="90"][flipped="horizontal"]:after,
+.marks-visible.viewer .marked.image[orientation="270"][flipped="horizontal"]:after,
+.marks-visible.viewer .marked.image[orientation="90"][flipped="vertical"]:after,
 .marks-visible.viewer .marked.image[orientation="180"]:not([flipped]):after {
 	top: @ribbon-mark-offset;
 	bottom: auto;
@@ -1041,9 +1037,9 @@ stretching in width... */
 	right: auto;
 }
 .marks-visible.viewer .marked.image[orientation="90"][flipped*="vertical"][flipped*="horizontal"]:after,
-.marks-visible.viewer .marked.image[orientation="180"][flipped="vertical"]:after,
-.marks-visible.viewer .marked.image:not([orientation])[flipped*="horizontal"]:after,
-.marks-visible.viewer .marked.image[orientation="0"][flipped*="horizontal"]:after,
+.marks-visible.viewer .marked.image[orientation="180"][flipped="horizontal"]:after,
+.marks-visible.viewer .marked.image:not([orientation])[flipped*="vertical"]:after,
+.marks-visible.viewer .marked.image[orientation="0"][flipped*="vertical"]:after,
 .marks-visible.viewer .marked.image[orientation="270"]:not([flipped]):after {
 	top: auto;
 	bottom: @ribbon-mark-offset;
@@ -1304,10 +1300,10 @@ stretching in width... */
 
 /* compensate for flipping... */
 /* XXX START: I hate this code, will think if a better way to do this... */
-.image:not([orientation="90"])[flipped*="horizontal"] .inline-image-info {
+.image:not([orientation="90"])[flipped*="vertical"] .inline-image-info {
 	transform: rotate(0deg) scaleY(-1) scaleX(1);
 }
-.image[orientation="90"][flipped*="horizontal"] .inline-image-info {
+.image[orientation="90"][flipped*="vertical"] .inline-image-info {
 	top: auto;
 	bottom: 100%;
 	left: -100%;
@@ -1315,7 +1311,7 @@ stretching in width... */
 	transform-origin: bottom  right;
 	transform: rotate(90deg) scaleY(-1) scaleX(1);
 }
-.image[orientation="180"][flipped*="horizontal"] .inline-image-info {
+.image[orientation="180"][flipped*="vertical"] .inline-image-info {
 	top: auto;
 	bottom: 100%;
 	left: 0px;
@@ -1324,7 +1320,7 @@ stretching in width... */
 	transform: rotate(180deg) scaleY(-1) scaleX(1);
 
 }
-.image[orientation="270"][flipped*="horizontal"] .inline-image-info {
+.image[orientation="270"][flipped*="vertical"] .inline-image-info {
 	top: auto;
 	bottom: 0px;
 	left: 0px;
@@ -1333,12 +1329,12 @@ stretching in width... */
 	transform: rotate(270deg) scaleY(-1) scaleX(1);
 }
 
-.image[flipped*="vertical"] .inline-image-info {
+.image[flipped*="horizontal"] .inline-image-info {
 	top: 0px;
 	bottom: auto;
 	transform: rotate(0deg) scaleY(1) scaleX(-1);
 }
-.image[orientation="90"][flipped*="vertical"] .inline-image-info {
+.image[orientation="90"][flipped*="horizontal"] .inline-image-info {
 	top: auto;
 	bottom: 100%;
 	left: 100%;
@@ -1346,7 +1342,7 @@ stretching in width... */
 	transform-origin: bottom  left;
 	transform: rotate(-270deg) scaleY(1) scaleX(-1);
 }
-.image[orientation="180"][flipped*="vertical"] .inline-image-info {
+.image[orientation="180"][flipped*="horizontal"] .inline-image-info {
 	top: auto;
 	bottom: 0px;
 	left: -100%;
@@ -1354,7 +1350,7 @@ stretching in width... */
 	transform-origin: bottom  right;
 	transform: rotate(180deg) scaleY(1) scaleX(-1);
 }
-.image[orientation="270"][flipped*="vertical"] .inline-image-info {
+.image[orientation="270"][flipped*="horizontal"] .inline-image-info {
 	top: auto;
 	bottom: 100%;
 	left: -100%;
