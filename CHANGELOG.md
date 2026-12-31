@@ -10,6 +10,10 @@ This is a selection of changes from Git history. Dates follow the author date of
 
 These fixes follow the `v4.0.16a` review build. Use the commit in the ZIP’s `INFO` file to identify a build. The earlier tagged ZIPs lack the fixes below.
 
+- Let background EXIF reads finish after Save without asking to discard an unchanged edit. Cache each photo once per concurrent read and keep full sidecar metadata. [`8886210b`](https://github.com/wotori/ImageGrid/commit/8886210baf3c288e3eb406650e32efd570517eb1)
+- Pause playback when the native window is already inactive and resume on activation. Respect the pause-on-blur setting. [`6553a8c1`](https://github.com/wotori/ImageGrid/commit/6553a8c10f3d2c8b96927032c696aa9aabfe4f8a)
+- Check the originals before starting Client review and preserve the original file attributes when refreshing older metadata. [`a356341d`](https://github.com/wotori/ImageGrid/commit/a356341d48649546aaff38cb6a4b0bfcc8f7d0e7)
+- Keep recovery snapshots separate from the active edit and retain changes made by save listeners. [`2a8cbdf3`](https://github.com/wotori/ImageGrid/commit/2a8cbdf324f65f9e03d05e10614ec4a3ce6c480b)
 - Check the indexed original before resizing, copying or exporting a selection, including photos without previews. Keep the existing ID for a case-only rename when both names resolve to the same file. [`d856c835`](https://github.com/wotori/ImageGrid/commit/d856c8353d6fa01de078a1f895d11e9e8474149c)
 - Give photos added above or below the current ribbon their own IDs. Frames from different cards can share a filename without sharing a tag or preview. [`2680aede`](https://github.com/wotori/ImageGrid/commit/2680aede67daf3cea35ef92b8c3499441d779277)
 - Verify every card after the last interactive confirmation. A missing shoot stops `--multi --last` before it can create a partial archive. [`3a0173db`](https://github.com/wotori/ImageGrid/commit/3a0173dbc6c44da3638460560d9c87d04c5a56cb)

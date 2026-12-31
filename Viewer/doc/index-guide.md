@@ -4,7 +4,9 @@ The hidden `.ImageGrid` folder holds your edit history, including ribbon order, 
 
 ## Save a session
 
-Use **File → Save** (Ctrl+S) and wait for the save to finish before closing the window or ejecting a drive. If you made more edits during the save, save again. If a save fails, keep the window open, check free space, permissions and the drive connection, then retry. **File → Save with comment…** helps you find a particular edit later.
+Use **File → Save** (⌘S on macOS, Ctrl+S on Windows and Linux) and wait for the save to finish before closing the window or ejecting a drive. If you made more edits during the save, save again. If a save fails, keep the window open, check free space, permissions and the drive connection, then retry. **File → Save with comment…** helps you find a particular edit later.
+
+Reading EXIF in the background can finish after a save. The Viewer includes that cache in your next save or reads it again when needed. You can close the window without saving the cache. A new comment, rotation or other edit still needs its own save.
 
 When a folder already has an index, use **Load index** to resume editing. A fresh **Load images** scan cannot replace a saved selection. Use **Export index** to keep an alternative edit in a new folder.
 
@@ -20,6 +22,8 @@ Use **Load index** and return to the full archive before synchronizing the direc
 
 **Load images to new ribbon above / below** also starts with fresh photo IDs. When combining folders this way, use **Export index** to save the combined view in a new folder. The original source indexes stay separate.
 
+**Client review** checks the available originals before opening the client window. If the selection changes during the check, open it again.
+
 Before exporting a client collection, check the selected full-size frames. The original-file check applies to resized output, original copies, previews and index exports. You can still copy an available preview if the original drive is offline. Reconnect the drive to check the original before delivery.
 
 If you see **Original changed since indexing**, stop and check the full-resolution photo against your backup. The file size or modification time differs from the saved record. Even a timestamp change alone can trigger this warning. Keep both versions. For a different photo, give it a new filename and restore the original from a backup with its timestamps intact before synchronizing again. For an intentional edit, keep it under a distinct filename alongside the original. Work on a copy if you need to rebuild the index.
@@ -27,6 +31,8 @@ If you see **Original changed since indexing**, stop and check the full-resoluti
 These checks cannot establish identity if both size and modification time are unchanged, if old records lack the corresponding fields, or if the original is offline. Verify full-resolution photos before delivery.
 
 ## Back up and restore
+
+For scripts, `saveIndex(otherFolder)` writes a complete index snapshot to a new destination. It leaves the active folder and its pending changes in place. The snapshot contains index records only. Use **Export index** for a separate copy with photos.
 
 Close ImageGrid and copy each source folder to a separate drive. Include hidden files. Back up any linked originals outside those folders separately. On macOS or Linux, choose a new destination outside the source tree.
 
