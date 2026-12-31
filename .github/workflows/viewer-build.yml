@@ -54,6 +54,9 @@ jobs:
           node ig.js --version
           git diff --exit-code -- package.json package-lock.json
 
+      - name: Install desktop test driver
+        run: npm install --prefix "$RUNNER_TEMP/desktop-smoke" --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
+
       - name: Build and check the distribution
         run: |
           make dist
@@ -74,6 +77,13 @@ jobs:
           test -s "$resources/app.asar"
           test -d "$resources/app.asar.unpacked/node_modules/@img"
           test ! -f "$resources/default_app.asar"
+
+          export NODE_PATH="$RUNNER_TEMP/desktop-smoke/node_modules"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a node scripts/smoke-desktop.cjs "$unpack"
+          else
+            node scripts/smoke-desktop.cjs "$unpack"
+          fi
 
       - name: Upload the downloadable ZIP
         id: upload

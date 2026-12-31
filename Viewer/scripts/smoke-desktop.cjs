@@ -1,0 +1,82 @@
+// Run with playwright-core on NODE_PATH against an extracted desktop ZIP.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const {setTimeout: delay} = require('node:timers/promises')
+const {_electron} = require('playwright-core')
+
+async function test(){
+	assert.ok(process.argv[2], 'Pass the directory containing the unpacked application')
+	const cwd = path.resolve(process.argv[2])
+	const executablePath = path.join(cwd, {
+		darwin: 'ImageGrid.Viewer.app/Contents/MacOS/ImageGrid.Viewer',
+		win32: 'ig.exe',
+		linux: 'ig',
+	}[process.platform])
+	const home = fs.mkdtempSync(path.join(os.tmpdir(), 'imagegrid-'))
+	const profile = path.join(home, 'profile')
+	fs.mkdirSync(profile)
+	const env = {...process.env, HOME: home, CFFIXED_USER_HOME: home,
+		USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home,
+		XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home, XDG_DATA_HOME: home}
+	delete env.NODE_PATH
+	delete env.NODE_OPTIONS
+	const args = ['--user-data-dir=' + profile]
+	if(process.platform == 'linux' && process.env.CI){
+		args.push('--no-sandbox', '--disable-gpu') }
+
+	let app
+	const timeout = setTimeout(() => {
+		console.error('Timed out testing the desktop package')
+		app?.process().kill('SIGKILL')
+		process.exit(1) }, 90000)
+	try {
+		app = await _electron.launch({cwd, executablePath, args, env, timeout: 30000})
+		assert.ok(await app.evaluate(({app}) => app.isPackaged))
+		const userData = await app.evaluate(({app}) => app.getPath('userData'))
+		assert.equal(fs.realpathSync(userData), fs.realpathSync(profile))
+		let page
+		for(let i = 0; i < 300 && !page; i++){
+			page = app.windows().find(p => p.url().endsWith('/index.html'))
+			if(!page){ await delay(50) } }
+		assert.ok(page, 'The main window never opened')
+		await page.waitForFunction(() => window.ig && ig.isReady() && ig.ribbons && ig.data)
+		const result = await page.evaluate(async home => {
+			// Generate and decode all images with the packaged native module.
+			const sharp = requirejs('sharp')
+			const fs = requirejs('fs')
+			const path = requirejs('path')
+			const dir = path.join(home, 'Test photos')
+			const out = path.join(home, 'Export')
+			fs.mkdirSync(dir)
+			for(const color of ['red', 'green', 'blue']){
+				await sharp({create: {width: 320, height: 240, channels: 3, background: color}})
+					.jpeg().toFile(path.join(dir, color + '.jpg')) }
+			await ig.loadImages(dir)
+			const selected = ig.data.order[1]
+			ig.shiftImageUp(selected)
+			ig.data.tag('pick', selected)
+			await ig.saveIndex(dir)
+			ig.data.untag('pick', selected)
+			await ig.loadIndex(dir)
+			await ig.exportImages({path: out, 'export-mode': 'resize', 'preview-size': 160})
+			const files = fs.readdirSync(out, {recursive: true}).filter(f => f.endsWith('.jpg'))
+			const sizes = await Promise.all(files.map(async file => {
+				const {width, height} = await sharp(path.join(out, file)).metadata()
+				return [width, height] }))
+			return [ig.data.order.length, ig.data.ribbon_order.length,
+				ig.data.getImages('first')[0] == selected,
+				ig.data.getTags(selected).includes('pick'), sizes]
+		}, home)
+		assert.deepEqual(result, [3, 2, true, true, [[160, 120], [160, 120], [160, 120]]])
+		console.log('Desktop package verified on', process.platform, process.arch)
+	} finally {
+		await app?.close()
+		clearTimeout(timeout)
+		fs.rmSync(home, {recursive: true, force: true, maxRetries: 5}) }
+}
+
+test().catch(err => {
+	console.error(err)
+	process.exitCode = 1 })
