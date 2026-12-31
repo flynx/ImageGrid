@@ -23,19 +23,24 @@ function digest(data){
 	return createHash('sha256').update(data).digest('hex')
 }
 
-// Persist the association, even for two different cards with identical pixels.
-// A changed source or an edited destination gets a fresh name on the next run.
-function collect(root, dir, sources){
-	const log = path.join(path.dirname(dir),'.imagegrid-previews.jsonl')
+function readLog(log){
 	const entry = exists(log)
 	if(entry && (!entry.isFile() || entry.nlink !== 1)){
 		throw Error('Invalid or linked preview log: '+log) }
 	const previous = new Map()
 	for(const line of (entry ? fs.readFileSync(log,'utf8') : '').split('\n')){
 		if(!line){ continue }
-		const {source, name, hash} = JSON.parse(line)
+		const {source, name, hash, input} = JSON.parse(line)
 		if(typeof name !== 'string' || path.basename(name) !== name){ throw Error('Invalid name in '+log) }
-		previous.set(source,{name,hash}) }
+		previous.set(source,{name,hash,input}) }
+	return previous
+}
+
+// Persist the association, even for two different cards with identical pixels.
+// A changed source or an edited destination gets a fresh name on the next run.
+function collect(root, dir, sources){
+	const log = path.join(path.dirname(dir),'.imagegrid-previews.jsonl')
+	const previous = readLog(log)
 	for(const src of sources){
 		if(path.dirname(src) === dir){ continue }
 		const source = path.relative(root,src)
@@ -74,7 +79,8 @@ function extract(root, src, low){
 			const [info] = JSON.parse(fs.readFileSync(json,'utf8'))
 			if(info.SourceFile !== source){ continue }
 			if(exists(jpg)?.isFile() && exists(jpg).size){ return }
-		} else if(exists(jpg)){ continue }
+		} else if(exists(jpg) || (low && exists(path.join(base,preview,name+'.jpg')))){
+			continue }
 		if(!record){
 			const info = JSON.parse(tool('exiftool',['-j','-G',src]))
 			info[0].SourceFile = source
@@ -95,18 +101,43 @@ function extract(root, src, low){
 		return }
 }
 
-function resize(src){
-	const dir = directory(path.join(path.dirname(path.dirname(src)),preview))
-	const out = path.join(dir,path.basename(src))
-	if(exists(out)?.isFile()){ return }
-	const tmp = fs.mkdtempSync(path.join(dir,'.resize-'))
-	try {
-		const image = path.join(tmp,'image.jpg')
-		tool('vips',['thumbnail',src,image+'[Q=90]','900','--size','down'])
-		fs.copyFileSync(image,out,fs.constants.COPYFILE_EXCL)
-		const time = fs.statSync(src).mtime
-		fs.utimesSync(out,time,time)
-	} finally { fs.rmSync(tmp,{recursive:true,force:true}) }
+// A legacy preview with the same basename may belong to another RAW.
+// Reuse only a recorded pair whose input and output still match.
+function resizeAll(folder){
+	const parent = path.dirname(folder)
+	const log = path.join(parent,'.imagegrid-resizes.jsonl')
+	const previous = readLog(log)
+	for(const src of photos([folder])){
+		const dir = directory(path.join(parent,preview))
+		const source = path.basename(src)
+		const input = digest(fs.readFileSync(src))
+		const old = previous.get(source)
+		if(old && old.input === input){
+			const out = path.join(dir,old.name)
+			if(exists(out)?.isFile() && digest(fs.readFileSync(out)) === old.hash){ continue } }
+		let i = 0
+		while(exists(path.join(dir,numbered(source,i)))){ i++ }
+		const name = numbered(source,i)
+		const out = path.join(dir,name)
+		const tmp = fs.mkdtempSync(path.join(dir,'.resize-'))
+		try {
+			const image = path.join(tmp,'image.jpg')
+			tool('vips',['thumbnail',src,image+'[Q=90]','900','--size','down'])
+			const hash = digest(fs.readFileSync(image))
+			fs.copyFileSync(image,out,fs.constants.COPYFILE_EXCL)
+			const time = fs.statSync(src).mtime
+			fs.utimesSync(out,time,time)
+			fs.appendFileSync(log,JSON.stringify({source,input,name,hash})+'\n')
+		} finally { fs.rmSync(tmp,{recursive:true,force:true}) } }
+}
+
+function checkTransfers(dir){
+	for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
+		const file = path.join(dir,entry.name)
+		if(entry.name.startsWith('.ig-pending-')){
+			throw Error('Unfinished card transfer. Retry sync-flash.sh with --resume '+file) }
+		if(entry.isDirectory() && !entry.name.startsWith('.')){
+			checkTransfers(file) } }
 }
 
 function* walk(dir, match){
@@ -155,6 +186,8 @@ function main(args){
 	root = fs.realpathSync(root || '.')
 	directory(root)
 	if(skipArchive && skipPreviews && skipCache){ return }
+	// Also guard a direct retry that bypasses sync-flash.sh.
+	checkTransfers(root)
 	if(!skipArchive){
 		let errors = 0
 		for(const src of [...walk(root)]){
@@ -162,7 +195,7 @@ function main(args){
 			catch(err){ console.error(src,err.message); errors++ } }
 		if(errors){ throw Error(errors+' file(s) could not be processed. Indexing stopped.') } }
 	if(!skipPreviews){
-		for(const src of photos(walk(root,high))){ resize(src) } }
+		for(const dir of walk(root,high)){ resizeAll(dir) } }
 	let dirs = [...walk(root,preview)]
 	if(common && !skipPreviews){
 		let dir = root

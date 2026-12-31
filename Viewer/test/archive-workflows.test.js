@@ -356,3 +356,60 @@ test('a named order on a fresh import needs confirmation even with an empty jour
     await ig.saveIndex()
     assert.equal(confirmClose.call(ig), true)
 })
+
+const processArchive = path.resolve(viewer, '../Archive/media/img/my/work/process-archive.cjs')
+
+test('12 | Direct processing must refuse a shoot with an unfinished card before calling ig init', { skip: process.platform === 'win32' }, async t => {
+    const root = await temp(t)
+    const dir = root + '/shoot'
+    await jpeg(dir + '/20250101.001/preview (RAW)/one.jpg')
+    const pending = dir + '/.ig-pending-abc123'
+    await fs.mkdir(pending + '/card', { recursive: true })
+    await fs.writeFile(pending + '/transfer.json', JSON.stringify({ name: '20250101.002', multi: 'yes', title: 'Test' }))
+    const bin = root + '/bin'
+    await fs.mkdir(bin)
+    await fs.writeFile(bin + '/ig', '#!/bin/sh\necho "$@" > "$PWD/index-command"\n', { mode: 0o755 })
+    const result = spawnSync(process.execPath, [processArchive, '-c', dir], {
+        cwd: root, encoding: 'utf8', timeout: 10000, env: { ...process.env, PATH: bin }
+    })
+    assert.ifError(result.error)
+    const command = await fs.readFile(root + '/index-command', 'utf8').catch(err => {
+        if (err.code !== 'ENOENT') throw err
+    })
+    assert.equal(command, undefined, 'Called ig ' + command)
+    assert.notEqual(result.status, 0)
+})
+
+test('13 | Low-resolution processing must keep a distinct preview when a legacy filename is taken',
+    { skip: process.platform === 'win32' }, async t => {
+        if (spawnSync('exiftool', ['-ver']).error?.code === 'ENOENT') return t.skip('Requires ExifTool')
+        const root = await temp(t)
+        const dir = root + '/shoot'
+        const source = dir + '/card/frame.tiff'
+        const blue = root + '/blue.jpg'
+        const previews = dir + '/preview (RAW)'
+        await jpeg(previews + '/frame.jpg', 320, 'red')
+        await jpeg(blue, 400, 'blue')
+        await fs.mkdir(path.dirname(source), { recursive: true })
+        await sharp(blue).tiff().toFile(source)
+        const embedded = spawnSync('exiftool', ['-overwrite_original', '-PreviewImage<=' + blue, source],
+            { encoding: 'utf8', timeout: 10000 })
+        assert.equal(embedded.status, 0, embedded.stderr)
+        // The input is below 900px. Stand in for a no-upscale vips call with a byte copy.
+        const bin = root + '/bin'
+        await fs.mkdir(bin)
+        await fs.writeFile(bin + '/vips', '#!/bin/sh\nexec cp "$2" "$(printf %s "$3" | cut -d "[" -f 1)"\n', { mode: 0o755 })
+        const result = spawnSync(process.execPath, [processArchive, '-l', '-c', '--skip-cache', dir], {
+            cwd: root, encoding: 'utf8', timeout: 15000,
+            env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH }
+        })
+        assert.ifError(result.error)
+        assert.equal(result.status, 0, result.stderr)
+        const names = (await fs.readdir(previews)).filter(name => /\.jpg$/i.test(name))
+        const colors = []
+        for (const name of names) {
+            const rgb = await sharp(previews + '/' + name).raw().toBuffer()
+            colors.push(rgb[0] > 240 ? 'red' : rgb[2] > 240 ? 'blue' : 'other')
+        }
+        assert.deepEqual(colors.sort(), ['blue', 'red'])
+    })

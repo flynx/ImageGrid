@@ -109,6 +109,10 @@ card keeps its own files. The combined directory allocates unused names
 and records the mapping and content hashes in `.imagegrid-previews.jsonl`
 beside it. Keep this log with the archive. Existing previews and legacy
 `.~1~` backups are left in place. A changed input gets a new copy.
+Low-resolution previews use a separate `.imagegrid-resizes.jsonl` log.
+A size conversion reuses a previous output only if both file hashes match.
+An old preview without a record keeps its name and a new copy gets a suffix.
+Direct processing stops before indexing when a card transfer is pending.
 Run one writer per shoot. A missing embedded JPEG reports the source and
 stops indexing. Supply the missing preview or investigate the RAW before
 retrying. `--skip-previews` skips resizing and gathering, `--skip-all`

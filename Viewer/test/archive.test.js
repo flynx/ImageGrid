@@ -163,3 +163,24 @@ test('gathering previews cannot append through a hard link to a previous log', u
 	assert.equal(read('snapshot.jsonl'),before)
 	assert.deepEqual(fs.readdirSync(file('shoot/preview (RAW)')),['a.jpg'])
 })
+
+test('resizing never adopts an unrelated preview and detects changed files on retry', unix, t => {
+	const {file, write, read, run} = fixture(t)
+	const dest = 'shoot/preview (RAW)/'
+	write('shoot/hi-res (RAW)/a.jpg','new')
+	write(dest+'a.jpg','old')
+	write('bin/vips', '#!/bin/sh\ncp "$2" "${3%%\\[*}"\n')
+	const resize = () => {
+		const p = run('process-archive','--skip-archive','--skip-cache','shoot')
+		assert.equal(p.status, 0, p.stderr)
+	}
+	resize()
+	resize()
+	assert.deepEqual(fs.readdirSync(file(dest)).sort(),['a.jpg','a_1.jpg'])
+	assert.equal(read(dest+'a.jpg'),'old')
+	assert.equal(read(dest+'a_1.jpg'),'new')
+	write(dest+'a_1.jpg','edited')
+	resize()
+	assert.equal(read(dest+'a_1.jpg'),'edited')
+	assert.equal(read(dest+'a_2.jpg'),'new')
+})
