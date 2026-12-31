@@ -602,8 +602,11 @@ module.SortActions = actions.Actions({
 		function(title, reverse){
 			var order = (this.data.sort_order || {})[title]
 			if(order){
-				this.data.order = order.slice()
-				this.sortImages('update' + (reverse ? ' reverse' : ''))
+				// Reconcile the saved sequence with this collection's membership.
+				var remaining = new Set(this.data.order)
+				this.data.order = order.filter(gid => remaining.delete(gid))
+					.concat([...remaining])
+				this.sortImages('update', reverse)
 				this.data.sort_method = title } }],
 
 	// XXX add drop/load actions...
@@ -613,30 +616,6 @@ module.SortActions = actions.Actions({
 			if(method){
 				var cache = this.data.sort_cache = this.data.sort_cache || {}
 				cache[method] = this.data.order.slice() } }],
-
-	// Store/load sort data:
-	// 	.data.sort_method		- current sort mode (optional)
-	// 	.data.sort_order		- saved sort order (optional)
-	// 	.data.sort_cache		- cached sort order (optional)
-	load: [function(data){
-		return function(){
-			var that = this
-			data.data
-				&& ['sort_method', 'sort_order', 'sort_cache']
-					.forEach(function(attr){
-						if(data.data[attr]){
-							that.data[attr] = data.data[attr] } }) } }],
-	json: [function(){
-		return function(res){
-			var that = this
-			;['sort_method', 'sort_order', 'sort_cache']
-				.forEach(function(attr){
-					if(that.data[attr]){
-						res.data[attr] = that.data[attr] } })
-			// special case: unsaved manual order...
-			if(this.toggleImageSort('?') == 'Manual'){
-				res.data.sort_order = res.sort_order || {}
-				res.data.sort_order['Manual'] = this.data.order.slice() } } }],
 })
 
 var Sort =
@@ -675,8 +654,8 @@ module.Sort = core.ImageGridFeatures.Feature({
 							return }
 						if((c === true || c[attr]) && res.raw.data[attr]){
 							// full save...
-							if(c === true){
-								res.index[attr] = res.raw.data[attr] 
+							if(c === true || c[attr] === true){
+								res.index[attr] = res.raw.data[attr]
 
 							// build diff...
 							} else {
@@ -686,13 +665,14 @@ module.Sort = core.ImageGridFeatures.Feature({
 								res.index[attr +'-diff'] = diff }
 
 							// cleanup...
-							delete res.index.data[attr] } }) }],
+							if(res.index.data){
+								delete res.index.data[attr] } } }) }],
 		['prepareIndexForLoad',
-			function(res){
+			function(res, json){
 				['sort_order', 'sort_cache']
 					.forEach(function(attr){
-						if(res[attr]){
-							res.data[attr] = res[attr] } }) }],
+						if(json[attr]){
+							res.data[attr] = json[attr] } }) }],
 
 		// manage changes...
 		['sortImages',
@@ -707,7 +687,7 @@ module.Sort = core.ImageGridFeatures.Feature({
 			function(){ this.markChanged('sort_order', ['Manual']) }],
 
 		['saveOrder', 
-			function(_, title){ this.markChanged('sort_order', [title]) }],
+			function(_, title){ this.markChanged('sort_order', [title || 'Manual']) }],
 		['cacheOrder', 
 			function(){ this.markChanged('sort_cache', [this.data.sort_method]) }],
 	],

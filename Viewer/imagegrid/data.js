@@ -154,6 +154,15 @@ var DataClassPrototype = {
 		return new this().load(data) },
 }
 
+// Collections and crop stacks clone and serialize Data directly, without
+// passing through the top-level viewer actions in features/sort.
+var copySortState = function(source, target){
+	for(var key of ['sort_method', 'sort_order', 'sort_cache']){
+		if(source[key]){
+			target[key] = structuredClone(source[key]) } }
+	return target }
+
+
 var DataPrototype = {
 
 	get version(){ 
@@ -2971,7 +2980,6 @@ var DataPrototype = {
 		//var res = new Data()
 		var res = new this.constructor()
 		res.base = this.base
-		res.current = this.current
 		res.order = this.order.slice()
 		res.ribbon_order = this.ribbon_order.slice()
 
@@ -2980,7 +2988,9 @@ var DataPrototype = {
 				&& (res[s] = {})
 			res[s][k] = this[s][k].slice() })
 
-		return res },
+		// The focus setter resolves the image against the copied order.
+		res.current = this.current
+		return copySortState(this, res) },
 
 	// Reset the state to empty...
 	//
@@ -3056,6 +3066,10 @@ var DataPrototype = {
 				res[s] == null
 					&& (res[s] = {})
 				res[s][k] = lst.compact() })
+		copySortState(this, res)
+		if(this.sort_method == 'Manual'){
+			res.sort_order ??= {}
+			res.sort_order.Manual = this.order.slice() }
 		return res },
 	
 
