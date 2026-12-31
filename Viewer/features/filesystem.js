@@ -1688,25 +1688,47 @@ module.FileSystemLoaderURLHistoryUI = core.ImageGridFeatures.Feature({
 var EXPORT_PREVIEW_NAME = '%(fav)l%n%(-%c)c'
 
 
+// Resolve aliases even when the last components have not been created yet.
+// Only a missing component can be ignored. Other errors must stop the export.
+async function physicalPath(path){
+	try {
+		return await fse.realpath(path)
+	} catch(err){
+		var parent = pathlib.dirname(path)
+		if(err.code != 'ENOENT' || path == parent){
+			throw err }
+		return pathlib.join(await physicalPath(parent), pathlib.basename(path)) } }
+
 // A failed copy must not replace the previous export or publish an index
 // pointing to missing files. Only merge mode writes to an existing directory.
 async function exportTo(context, path, clean, logger, write){
 	var source = context.location.path
 	var target = pathlib.resolve(source || '.', path)
 	var roots = context.location.loaded || [source]
+	var realTarget = await physicalPath(target)
+	var conflict = function(){
+		throw new Error('Export would replace an image source: '+ target) }
 	for(var root of roots){
-		if(root && (isInside(pathlib.resolve(root, context.config['index-dir'] || '.ImageGrid'), target)
-				|| isInside(target, pathlib.resolve(root)))){
-			throw new Error('Export would replace an image source: '+ target) } }
+		if(!root){ continue }
+		var index = pathlib.resolve(root, context.config['index-dir'] || '.ImageGrid')
+		if(isInside(index, target) || isInside(target, pathlib.resolve(root))
+				|| isInside(await physicalPath(index), realTarget)
+				|| isInside(realTarget, await physicalPath(pathlib.resolve(root)))){
+			conflict() } }
 	var exists = await fse.pathExists(target)
 	if(exists && clean){
-		for(var gid of Object.keys(context.images || {})){
-			var img = context.images[gid]
-			if(!img){ continue }
-			var paths = [img.path, ...Object.values(img.preview || {})]
-			for(var name of paths){
-				if(name && isInside(target, pathlib.resolve(img.base_path || source || '.', name))){
-					throw new Error('Export would replace an image source: '+ target) } } } }
+		// Check both names. Moving a link or its destination can break a
+		// source, even if the image is outside the current crop.
+		var check = async function(img){
+			if(!img){ return }
+			for(var name of [img.path, ...Object.values(img.preview || {})]){
+				if(!name || name.startsWith('data:')){ continue }
+				var path = pathlib.resolve(img.base_path || source || '.', name)
+				if(isInside(target, path) || isInside(realTarget, await physicalPath(path))){
+					conflict() } } }
+		var records = Object.values(context.images || {})
+		for(var i = 0; i < records.length; i += 64){
+			await Promise.all(records.slice(i, i + 64).map(check)) } }
 	if(exists && !(await fse.lstat(target)).isDirectory()){
 		throw new Error('Not an export directory: '+ target) }
 	if(exists && !clean){
@@ -1735,6 +1757,15 @@ function exportPath(dir, relative){
 	var path = pathlib.resolve(dir, relative)
 	if(!isInside(dir, path) || path == dir){
 		throw new Error('Invalid export path: '+ relative) }
+	// In merge mode nested folders can predate this export. Never follow
+	// a pre-existing link to write outside the chosen destination.
+	var current = dir
+	for(var part of pathlib.relative(dir, path).split(pathlib.sep)){
+		current = pathlib.join(current, part)
+		var entry = fse.lstatSync(current, {throwIfNoEntry:false})
+		if(!entry){ break }
+		if(entry.isSymbolicLink()){
+			throw new Error('Cannot export through a linked directory or file: '+ current) } }
 	return path }
 
 async function copyExport(from, to, logger){
@@ -2199,6 +2230,10 @@ var FileSystemWriterActions = actions.Actions({
 			var pattern = this.config['export-conflicting-image-name'] || '%n%(-%g)c'
 
 			return exportTo(this, path || './exported', clean_target_dir, logger, async function(dir){
+				var index_path = exportPath(dir, that.config['index-dir'])
+				if(await file.hasIndex(dir, that.config['index-dir'])){
+					throw new Error('Export index already exists in '+ dir
+						+'. Select a new folder or enable Clean target to keep a backup.') }
 				var destinations = new Set()
 				for(var gid of gids){
 					var img = json.images[gid] = images[gid]
@@ -2278,9 +2313,8 @@ var FileSystemWriterActions = actions.Actions({
 							exportPath(dir, previews[size]), logger) } }
 
 				var index = that.prepareIndexForWrite(json, true)
-				var index_path = exportPath(dir, that.config['index-dir'])
 				await file.writeIndex(index.index, index_path, index.date,
-					that.config['index-filename-template'], logger)
+					that.config['index-filename-template'], logger, true)
 				if(process.platform == 'win32'){
 					child_process.spawn('attrib', ['+h', index_path]) }
 			}).catch(function(err){

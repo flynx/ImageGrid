@@ -84,7 +84,7 @@ test('an explicit preview-only export excludes the original and its aliases', as
 	await assert.rejects(fs.access(target + '/one.jpg'), {code:'ENOENT'})
 	await assert.rejects(ig.exportIndex({...options, path:target + '-tiny'}, 200, false), /No matching preview/)
 	delete ig.images[gid].preview
-	await assert.rejects(ig.exportIndex({...options, 'include-original':false}), /No matching preview/)
+	await assert.rejects(ig.exportIndex({...options, path:target + '-missing', 'include-original':false}), /No matching preview/)
 })
 
 test('default export preserves the original and all previews', async t => {
@@ -244,4 +244,60 @@ test('clean export cannot replace a directory holding the only preview', async t
 	ig.images[gid].preview['1200px'] = 'proofs/large.jpg'
 	await assert.rejects(ig.exportIndex({path, 'clean-target':true}), /source/)
 	await fs.access(path + '/large.jpg')
+})
+
+async function linkDirectory(source, dest){
+	await fs.symlink(source, dest, process.platform === 'win32' ? 'junction' : 'dir')
+}
+
+test('clean export through an alias cannot move the source card', async t => {
+	const dir = await tempDir(t)
+	const card = dir + '/cards/A'
+	await fs.mkdir(card, {recursive:true})
+	const ig = grid(card)
+	await jpeg(card + '/one.jpg', 360)
+	await linkDirectory(dir + '/cards', dir + '/alias')
+	await assert.rejects(ig.exportImages({path:dir + '/alias/A', 'clean-target':true}), /source/)
+	await fs.access(card + '/one.jpg')
+	assert.deepEqual(await fs.readdir(dir + '/cards'), ['A'])
+})
+
+test('clean export protects a photo reached through a linked folder', async t => {
+	const {ig, dir, gid} = await fixture(t)
+	const path = dir + '/originals'
+	await fs.mkdir(path)
+	await fs.rename(dir + '/one.jpg', path + '/one.jpg')
+	await linkDirectory(path, dir + '/link')
+	ig.images[gid].path = 'link/one.jpg'
+	await assert.rejects(ig.exportIndex({path, 'clean-target':true}), /source/)
+	await fs.access(path + '/one.jpg')
+})
+
+test('an existing export cannot redirect output through a linked subdirectory', async t => {
+	const {ig, dir, gid, target} = await fixture(t)
+	await fs.mkdir(dir + '/photos')
+	await fs.rename(dir + '/one.jpg', dir + '/photos/one.jpg')
+	ig.images[gid].path = 'photos/one.jpg'
+	await fs.mkdir(target)
+	await fs.mkdir(dir + '/other')
+	await linkDirectory(dir + '/other', target + '/photos')
+	await assert.rejects(ig.exportIndex({path:target, 'clean-target':false}), /linked directory/)
+	assert.deepEqual(await fs.readdir(dir + '/other'), [])
+})
+
+test('export cannot create a new folder through an alias of the source index', async t => {
+	const {ig, dir} = await fixture(t)
+	await fs.mkdir(dir + '/.ImageGrid')
+	await linkDirectory(dir + '/.ImageGrid', dir + '/alias')
+	await assert.rejects(ig.exportIndex({path:dir + '/alias/sub/copy'}), /source/)
+	assert.deepEqual(await fs.readdir(dir + '/.ImageGrid'), [])
+})
+
+test('merging files cannot silently replace an unrelated index with different names', async t => {
+	const {ig, target} = await fixture(t)
+	const index = path.join(target, '.ImageGrid')
+	await file.writeIndex({images:{b:{path:'different.jpg'}}}, index, '20260101000000')
+	await assert.rejects(ig.exportIndex({path:target, 'clean-target':false}), /index already exists/)
+	assert.deepEqual(await fs.readdir(target), ['.ImageGrid'])
+	assert.deepEqual(await fs.readdir(index), ['20260101000000-images.json'])
 })
