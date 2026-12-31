@@ -66,7 +66,10 @@
 ## 	ELECTRON_DOWNOAD_URL
 ## 			- URL to download electron binary
 ## 	ELECTRON_DIST	- electron distribution file name pattern
-## 	BUILD_MODE	- can be "repack" or "in-place" (default)
+## 	BUILD_MODE	- "repack" on macOS, "in-place" by default elsewhere
+##
+## macOS builds use ditto, plutil, shasum and codesign. The ad-hoc
+## signature is for local testing, without a Developer ID or notarization.
 ##
 ##
 ## Variables to help with troubleshooting:
@@ -291,10 +294,9 @@ ifeq ($(TARGET_OS),linux)
 	ASAR_PATH = resources
 endif
 ifeq ($(TARGET_OS),darwin)
-	APP_BIN ?= $(APP_NAME)
-	ELECTRON_BIN = Electron
-	ASAR_PATH = Electron.app/Contents/Resources
-	EXT = .app
+	# A macOS executable lives inside a signed directory tree. Always
+	# rebuild the whole bundle, even when BUILD_MODE=in-place was given.
+	override BUILD_MODE := repack
 endif
 
 
@@ -352,6 +354,7 @@ ROOT_JS_FILES := \
 # NOTE: this is only used for make change/dependency tracking checking...
 JS_FILES := $(ROOT_JS_FILES) \
 	$(GENERATED_JS_FILES) \
+	$(wildcard $(CFG_DIR)/*.js) \
 	$(wildcard $(DOMAIN_DIR)/*.js) \
 	$(wildcard $(FEATURES_DIR)/*.js) \
 	$(wildcard $(LIB_DIR)/*.js) \
@@ -619,7 +622,7 @@ electron-test-dist: $$(DIST)
 .PHONY: electron-unpacked
 electron-unpacked: ## Make unpacked electron app
 electron-unpacked: VERSION := $(VERSION)-el
-electron-unpacked: $(BUILD_DIR)/$(APP_NAME)-$$(VERSION)-$(TARGET_OS)-$(ARCH)/
+electron-unpacked: $(BUILD_DIR)/$(APP_NAME)-$$(VERSION)-$(TARGET_OS)-$(ARCH)$(if $(filter darwin,$(TARGET_OS)),.unpacked,/)
 
 
 #.PHONY: electron-inst
@@ -809,9 +812,8 @@ electron-target: $(TARGET_DIR)/$(ELECTRON_DIST)
 .PRECIOUS: $(TARGET_DIR)/$(ELECTRON_DIST)
 $(TARGET_DIR)/$(ELECTRON_DIST):
 	$(MD) "$(@D)"
-	wget \
-		-nc "$(ELECTRON_DOWNOAD_URL)/$(@F)" \
-		-O "$@"
+	wget "$(ELECTRON_DOWNOAD_URL)/$(@F)" -O "$@.tmp"
+	mv "$@.tmp" "$@"
 
 
 # pack app.asar...
@@ -822,7 +824,7 @@ $(TARGET_DIR)/$(ELECTRON_DIST):
 # 	...should we bakup the original package.json???
 #$(BUILD_DIR)/app.asar:
 #	make check $(PACK_FULL)
-$(BUILD_DIR)/app.asar: $(PACK_FULL)
+$(BUILD_DIR)/app.asar: $(PACK_FULL) Makefile
 	# update package.json to start electron...
 	cd "$(BUILD_DIR)/$(APP_NAME)/" && \
 		$(SED) 's/"index.html"/"e.js"/' package.json > package.json.tmp \
@@ -831,9 +833,20 @@ $(BUILD_DIR)/app.asar: $(PACK_FULL)
 	rm -rf "$(BUILD_DIR)/$(APP_NAME)/$(NODE_DIR)/electron"
 	$(ASAR) p "$(BUILD_DIR)/$(APP_NAME)" "$@" \
 		--exclude-hidden \
-		--unpack-dir node_modules/sharp
+		--unpack-dir 'node_modules/{sharp,sharp-phash,@img}'
 
 
+ifeq ($(TARGET_OS),darwin)
+MAC_INPUTS = $(TARGET_DIR)/$(ELECTRON_DIST) $(BUILD_DIR)/app.asar \
+	$(BUILD_INFO) $(LICENSE) scripts/package-macos.sh
+MAC_PACKAGE = bash scripts/package-macos.sh "$<" "$@" "$(APP_NAME)" "$(APP_VERSION)" "$(BUILD_DIR)"
+
+$(BUILD_DIR)/$(APP_NAME)-%.unpacked: $(MAC_INPUTS)
+	$(MAC_PACKAGE)
+
+$(BUILD_DIR)/$(APP_NAME)-%.repack.zip: $(MAC_INPUTS)
+	$(MAC_PACKAGE)
+else
 # build the app dir...
 # NOTE: the "/" here is significant -- it prevents conflicts with other 
 # 	rules...
@@ -907,6 +920,7 @@ $(BUILD_DIR)/$(APP_NAME)-%.repack.zip: $(BUILD_DIR)/$(APP_NAME)-%/
 	$(MD) "$(@D)"
 	$(call zipFrom,$<,$@,*)
 
+endif
 
 # collect the built package to $(DIST_DIR)
 # XXX need to take nw/el version part into account (???)
