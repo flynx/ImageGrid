@@ -48,6 +48,10 @@ On macOS you can also use **⌘S** to save, **⌘Z** to undo, **⇧⌘Z** to red
 
 A **crop** in ImageGrid temporarily narrows the set of photographs on view. You can crop again inside it and step back one level at a time. Save a selection as a **collection** to try a different sequence for a book, a portfolio or a client.
 
+### A second pair of eyes
+
+Choose **File → Client review** to hand someone the current selection. They can step through it with **←** and **→**, press **Space** to pick frames, and switch to **Picks only**. **Copy list** gives you the filenames and their positions in the sequence. Closing the review clears the picks and leaves your edit untouched.
+
 ### Where the edit lives
 
 ImageGrid saves your arrangement in a local `.ImageGrid` index. Moving a frame between ribbons leaves the original file in place. The index also keeps tags, bookmarks and save history. You can export ribbons as directories when you’re ready to share the edit.
@@ -64,7 +68,7 @@ make run
 
 For a list of CLI commands, run `node ig.js -h` from `Viewer/`. The Help menu in the app includes **Action help**.
 
-The [Viewer](Viewer/) contains the Electron app and the `ig` command line. The separate [archive scripts](Archive/) import cards and generate RAW previews. Test those scripts on disposable copies first. Combining previews with duplicate names can overwrite a file. For a tour of the code, start with the [project layout](Viewer/doc/PROJECT-LAYOUT) and the [ribbon data model](Viewer/imagegrid/data.js).
+The [Viewer](Viewer/) contains the Electron app and the `ig` command line. The separate [archive scripts](Archive/) import cards and generate RAW previews. They verify card contents before processing and allocate separate names for conflicting previews. Try a copy first and keep the original cards until you have checked your backup. For a tour of the code, start with the [project layout](Viewer/doc/PROJECT-LAYOUT) and the [ribbon data model](Viewer/imagegrid/data.js).
 
 ## Photographs
 

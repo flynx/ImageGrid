@@ -19,7 +19,7 @@ Earlier builds displayed and exported a horizontal flip as a vertical one and vi
 
 ## Disk compatibility and rollback
 
-[Format tests](../test/formats.test.js) cover the 147-photo Gen1 sample, 1.0, numeric 2.0 ribbons, 3.0 tags, 3.1, the historical `varsion` spelling and loose image lists. An explicit unknown version fails before conversion. This remains a 3.1 writer. These fixtures cannot establish compatibility with every historical archive.
+[Format tests](../test/formats.test.js) cover the 147-photo Gen1 sample, 1.0, numeric 2.0 ribbons, 3.0 tags, 3.1, the historical `varsion` spelling and loose image lists. [Disk round trips](../test/storage.test.js) load each generation, save to a separate directory and reopen it in a fresh model. They check focus, ribbon order, embedded tags, group covers and hidden members where present. An explicit unknown version fails before conversion. This remains a 3.1 writer. These fixtures cannot establish compatibility with every historical archive.
 
 A save stages its files in `.saving-<timestamp>`. The reader detects interrupted publication. A normal write failure rolls back the files published by that attempt. This does not guarantee recovery from hardware failure. A previous Viewer cannot detect the staging marker. Restoring a dirty in-memory session also requires room for a copy of that session.
 
@@ -59,6 +59,10 @@ Run `node scripts/benchmark.cjs /path/to/old/Viewer /path/to/new/Viewer` after s
 | Merge two halves | 70.523 | 73.133 |
 
 Endpoint jumps now use the visible ribbon edges. The merge copies nested photo information so later preview edits cannot change the source. It costs a little more time. In a separate Electron test, 1,000 and 10,000 copies of a single JPEG both settled at 70 rendered photo elements after navigation. That checks viewport rendering only.
+
+A [ten-minute Electron 45 run](build-review.md#long-navigation-run) on Apple Silicon used 100,000 index entries referencing one JPEG. It completed 3,695 cycles of jumping to a distant frame, moving forward and moving back. The last sample had 35 image elements. Post-GC JavaScript heap grew from 43 MiB to 79 MiB while metadata populated, dropped to 64 MiB and finished at 72 MiB. The retained heap check passed. The first run used an unavailable macOS RSS field. The script now reads RSS from Node.
+
+On macOS, **Show in folder** selected the requested JPEG in Finder. Pasting through the system clipboard placed a rotated 240 × 320 PNG in TOAST UI Editor and its path in CodeMirror. Native focus changes paused and resumed playback. Keyboard tests cover Cyrillic, Arabic, Greek and Latin events, repeating arrows and modifiers. Window tests simulate monitor removal while minimized, fullscreen and on a second screen with negative coordinates. Physical monitor changes, GNOME 49, system Alt+Tab, trackpad hardware and interactive Explorer or Linux file manager selection remain unverified.
 
 ## Remaining work
 
@@ -103,16 +107,14 @@ The [packaged test](../scripts/smoke-desktop.cjs) asserts isolation in the page,
 
 ## Archive checks
 
-The archive scripts travel with each drive. These checks cover the templates at `fe8d8b1d`. They ran in an isolated macOS directory using generated files, Bash 3.2 and ExifTool 13.55. All eight shell scripts passed `bash -n`. The archive tools are unchanged.
+The [updated templates](../../Archive/README.md) travel with each drive. Existing drives keep their old scripts. Keep a backup and test the complete new set together in a fresh work directory.
 
-| Scenario | Observation | Suggested acceptance test |
-| --- | --- | --- |
-| [Two cards, separate indexes](https://github.com/flynx/ImageGrid/blob/fe8d8b1d11816c80d56d6ff7675986b9b2486553/Archive/media/img/my/work/process-archive.sh#L329-L349) | Each card had a different generated `IMG_0001.jpg` under `preview (RAW)`. With extraction and resizing skipped, the script called the revised `ig init`. `ig info` read one image per card. Both JPEGs stayed byte-identical. | Repeat with an edited selection and verify a second import preserves the edit. |
-| [Working directory](https://github.com/flynx/ImageGrid/blob/fe8d8b1d11816c80d56d6ff7675986b9b2486553/Archive/media/img/my/work/process-archive.sh#L268) | A relative root worked. For an absolute root the script prefixed `./`, failed to change directories, then called a logging stand-in for `ig` in the caller’s directory and returned 0. | Resolve the requested root once. A missing root must stop processing before any write. |
-| [Shared preview names](https://github.com/flynx/ImageGrid/blob/fe8d8b1d11816c80d56d6ff7675986b9b2486553/Archive/media/img/my/work/process-archive.sh#L279-L325) | macOS `cp` rejected `--backup=t`. The script still returned 0. In a separate fixture with `IMG.jpg`, `IMG.jpg.~1~` and an existing `IMG_1.jpg`, the rename loop replaced the third file. Combining `--skip-all` with `--common-previews` still ran this step. | Stop after copy errors. Preserve all three files and their source associations across two runs. Check GNU and BSD tools separately. |
-| [Missing embedded preview](https://github.com/flynx/ImageGrid/blob/fe8d8b1d11816c80d56d6ff7675986b9b2486553/Archive/media/img/my/work/process-archive.sh#L134-L164) | A generated TIFF containing a JPEG preview produced both JPEG and JSON. An uncompressed TIFF with neither preview tag produced only JSON. ExifTool reported the missing JPEG and the script returned 0. These TIFFs exercise the extraction branches only. | Report missing previews by source file, distinguish partial success, then test a representative camera RAW before choosing a fallback. |
-| [Interrupted transfer](https://github.com/flynx/ImageGrid/blob/fe8d8b1d11816c80d56d6ff7675986b9b2486553/Archive/media/img/my/work/sync-flash.sh#L319-L394) | Source review only. The copy step prints completion without testing the copy exit code. Verification defaults to off. A resumable log remains a [TODO](https://github.com/flynx/ImageGrid/blob/fe8d8b1d11816c80d56d6ff7675986b9b2486553/Archive/media/img/my/work/sync-flash.sh#L3-L7). | Simulate a failed second card. Delay downstream processing until the copy is verified. Resume into the same shoot without duplicating the first card. |
+| Scenario | Result |
+| --- | --- |
+| Same filename on two cards, an existing numbered photo and a legacy backup | Both inputs and all previous files survive two runs. A source change gets a new name. The mapping is saved beside the common previews. |
+| Absolute paths and copy errors | No fallback to the caller’s directory. A missing root, invalid common path, link or cache failure stops processing. |
+| No embedded preview | Generated TIFFs with and without a JPEG exercised both branches. A missing JPEG names the source and stops indexing. |
+| Failed second card | A nonzero copy status, a mismatched card and corrupted bytes all stop publication. Resume checks the card, preserves the first card and can finish an interrupted receipt. |
+| Compression and EXIF | Gzip keeps the input even for names with quotes and line breaks. Ambiguous metadata sources stop the update without deleting unrelated sidecars. |
 
-The [README example](https://github.com/flynx/ImageGrid/blob/fe8d8b1d11816c80d56d6ff7675986b9b2486553/Archive/README.md#L57-L73) calls `sync-archive.sh`. The shipped file is `sync-flash.sh`. The [EXIF updater](https://github.com/flynx/ImageGrid/blob/fe8d8b1d11816c80d56d6ff7675986b9b2486553/Archive/media/img/my/work/update-exif.sh#L67-L79) also uses `exiv2`. The [PSD lookup](https://github.com/flynx/ImageGrid/blob/fe8d8b1d11816c80d56d6ff7675986b9b2486553/misc/scripts/getpsdpaths#L3-L8) assumes a specific mount root. [img2anim](https://github.com/flynx/ImageGrid/blob/fe8d8b1d11816c80d56d6ff7675986b9b2486553/misc/scripts/img2anim#L8-L13) printed the planned commands with `DRY_RUN=1`, left the test palette untouched and exited 1.
-
-The checks used no real media. We did not run the transfer, compression, snapshot, EXIF updater or PSD lookup scripts, or encode any video. Linux filesystem behavior, interrupted transfers and camera RAW decoding remain untested.
+The [archive tests](../test/archive.test.js) use disposable files. Additional local checks used system rsync and ExifTool on macOS. No real memory card, camera RAW collection, Btrfs snapshot or NTFS compression was used. Verification compares file names and bytes. It does not certify the physical medium or replace an independent backup.
