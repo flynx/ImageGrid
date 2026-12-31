@@ -235,6 +235,63 @@ module.FileSystemInfo = core.ImageGridFeatures.Feature({
 // Loader... 
 
 
+async function checkDirectory(path){
+	var stat = await fse.stat(path)
+	if(!stat.isDirectory()){
+		throw new Error('Not a directory: '+ path) }
+	await fse.access(path, fse.constants.R_OK) }
+
+// Only a missing file in an accessible directory is a removal candidate.
+// Validate all sources before applying any changes, including on a linked
+// index where an unavailable drive could otherwise look like an empty one.
+async function findMissing(context, check_previews){
+	var images = context.images
+	var location = context.location
+	var keys = images.keys()
+	var roots = new Set(location.loaded || [location.path])
+	var changes = []
+	var found = new Set()
+	var verify = async function(){
+		if(context.images !== images || context.location !== location){
+			throw new Error('Index changed while checking files') }
+		for(var root of roots){
+			await checkDirectory(root) }
+		if(location.load == 'loadIndex'){
+			for(var root of location.loaded || [location.path]){
+				await checkDirectory(pathlib.join(root, context.config['index-dir'])) } } }
+	var missing = async function(path){
+		try {
+			await fse.access(path, fse.constants.R_OK)
+			return false
+		} catch(err){
+			if(err.code != 'ENOENT'){
+				throw err }
+			await checkDirectory(pathlib.dirname(path))
+			return true } }
+	await verify()
+	for(var i = 0; i < keys.length; i += 100){
+		var batch = await Promise.all(keys.slice(i, i + 100).map(async function(gid){
+			var image = images[gid]
+			var root = image.base_path || location.path
+			roots.add(root)
+			var original = image.path && await missing(pathlib.resolve(root, image.path))
+			if(image.path && !original){
+				found.add(root) }
+			var previews = []
+			if(check_previews){
+				for(var size in image.preview || {}){
+					if(await missing(pathlib.resolve(root, image.preview[size]))){
+						previews.push(size) } } }
+			if(original || previews.length){
+				return {gid, original, previews, root} } }))
+		changes.push(...batch.filter(Boolean)) }
+	await verify()
+	for(var change of changes){
+		if(change.original && !found.has(change.root)){
+			throw new Error('No originals found. Check the source before removing images: '+ change.root) } }
+	return changes }
+
+
 // NOTE: this will also manage .location.from
 var FileSystemLoaderActions = actions.Actions({
 	config: {
@@ -466,7 +523,7 @@ var FileSystemLoaderActions = actions.Actions({
 	//
 	// XXX revise logging...
 	getImagesInPath: ['- File/',
-		function(path, read_stat, skip_preview_search, logger){
+		async function(path, read_stat, skip_preview_search, logger){
 			if(path == null){
 				return }
 			read_stat = read_stat == null ?
@@ -479,7 +536,8 @@ var FileSystemLoaderActions = actions.Actions({
 			logger = logger || this.logger
 
 			var that = this
-			path = util.normalizePath(path)
+			path = util.normalizePath(pathlib.resolve(path))
+			await checkDirectory(path)
 
 			// progress...
 			var found = []
@@ -495,7 +553,7 @@ var FileSystemLoaderActions = actions.Actions({
 			// get the image list...
 			return new Promise(function(resolve, reject){
 				var files = {}
-				glob.globStream(path +'/'+ that.imageFilePattern, {
+				glob.globStream(glob.escape(path) +'/'+ that.imageFilePattern, {
 						stat: !!read_stat,
 						withFileTypes: true,
 						strict: false,
@@ -847,32 +905,19 @@ var FileSystemLoaderActions = actions.Actions({
 			and check individually...
 		`,
 		{checkIndex: true},
-		core.sessionQueueHandler('checkIndex',
-			function(queue, ...args){
-				// XXX ignore merged index...
-				//if((this.location.loaded || []).length > 1){
-				//	throw new Error('.checkIndex(): combined indexes not supported.') }
-				return [this.images.keys(), ...args] },
-			function(gid, ...args){
-				var image = this.images[gid]
-				var updated = false
-				// image .previews...
-				var previews = image.preview || {}
-				Object.entries(previews)
-					.forEach(function(p){
-						!fse.existsSync(image.base_path +'/'+ p[1])
-							&& (updated = true)
-							&& (delete previews[p[0]]) })
-				// cleanup...
-				Object.keys(previews).length == 0
-					&& (delete image.preview)
-				// image .path...
-				!fse.existsSync(image.base_path +'/'+ image.path)
-					&& (updated = true)
-					&& (delete image.path)
-				return updated ? 
-					gid 
-					: [] })],
+		async function(){
+			if((this.location.loaded || []).length > 1){
+				throw new Error('Check each source index separately') }
+			var changes = await findMissing(this, true)
+			for(var change of changes){
+				var image = this.images[change.gid]
+				for(var size of change.previews){
+					delete image.preview[size] }
+				if(image.preview && !Object.keys(image.preview).length){
+					delete image.preview }
+				if(change.original){
+					delete image.path } }
+			return changes.map(function(change){ return change.gid }) }],
 
 
 	// XXX should this take a path argument???
@@ -891,58 +936,18 @@ var FileSystemLoaderActions = actions.Actions({
 		`,
 		{ locationSync: true,
 			mode: 'loadNewImages', },
-		function(logger){
-			var that = this
+		async function(logger){
 			logger = logger || this.logger
-			rem_logger = logger && logger.push('Remove missing')
-			logger = logger && logger.push('Check missing')
-
-			logger 
-				&& logger.emit('queued', this.images.keys())
-
-			var chunk_size = '100C'
-			var removed = []
-
-			return this.images
-				.map(function(gid, image){ 
-					return [gid, image] })
-				.mapChunks(chunk_size, [
-					function([gid, image]){
-						var updated = false
-
-						image.path 
-							&& !fse.existsSync(image.base_path +'/'+ image.path)
-							&& (updated = true)
-							&& logger 
-								&& removed.push(gid)
-
-						return updated ? gid : [] },
-					// do the logging per chunk...
-					function(chunk, res){
-						logger 
-							&& logger.emit('done', chunk.map(function([gid]){ return gid })) 
-							&& rem_logger.emit('queued', removed)
-							&& (removed = []) }])
-				.then(function(res){
-					res = res.flat()
-					return res.length > 0 ?
-						res
-							.mapChunks(chunk_size, [
-								// clear images...
-								function(gid){
-									delete that.images[gid] }, 
-								// log...
-								function(chunk){
-									logger && rem_logger.emit('done', chunk) }])
-							// clear data...
-							.then(function(){
-								that.data.clear(res) 
-								return res })
-						: res })
-				// clear out progress...
-				.then(function(res){
-					logger && rem_logger.emit('done')
-					return res }) }],
+			logger = logger && logger.push('Remove missing')
+			var changes = await findMissing(this, false)
+			var gids = changes.map(function(change){ return change.gid })
+			if(gids.length){
+				logger && logger.emit('queued', gids)
+				for(var gid of gids){
+					delete this.images[gid] }
+				this.data.clear(gids)
+				logger && logger.emit('done', gids) }
+			return gids }],
 
 
 	// XXX EXPERIMENTAL...
@@ -960,10 +965,15 @@ var FileSystemLoaderActions = actions.Actions({
 		`,
 		{ locationSync: true,
 			mode: 'loadNewImages', },
-		function(logger){
-			return Promise.all([
-				this.loadNewImages(),
-				this.removeMissingImages(), ]) }],
+		async function(logger){
+			if((this.location.loaded || []).length > 1){
+				throw new Error('Synchronize each source index separately') }
+			if(this.location.load == 'loadIndex'){
+				await checkDirectory(pathlib.join(this.location.path, this.config['index-dir'])) }
+			// Do not edit the same order concurrently from two scans.
+			var added = await this.loadNewImages()
+			var removed = await this.removeMissingImages()
+			return [added, removed] }],
 })
 
 

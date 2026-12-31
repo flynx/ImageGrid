@@ -131,7 +131,7 @@ var listPreviews =
 module.listPreviews = 
 function(base, img_pattern){
 	//return gGlob(base +'/*px/*jpg')
-	return gGlob(base +'/*px/'+(img_pattern || '*')+'.jpg', {strict: false}) }
+	return gGlob(glob.escape(base) +'/*px/'+(img_pattern || '*')+'.jpg', {strict: false}) }
 
 
 // XXX return a promise rather than an event emitter (???)
@@ -541,9 +541,7 @@ function(base, pattern, previews, index_dir, absolute_path){
 				previews[base] = {} }
 			var images = previews[base]
 			listPreviews(base, pattern)
-				// XXX handle errors....
-				//.on('error', function(err){
-				//})
+				.on('error', reject)
 				// preview name syntax:
 				// 	<res>px/<gid> - <orig-filename>.jpg
 				.on('data', function(path){
@@ -567,16 +565,14 @@ function(base, pattern, previews, index_dir, absolute_path){
 		return new Promise(function(resolve, reject){
 			var queue = []
 			listIndexes(base, index_dir)
-				// XXX handle errors....
-				//.on('error', function(err){
-				//})
+				.on('error', reject)
 				.on('data', function(base){
-					queue.push(
-						loadPreviews(base, pattern, previews, index_dir, absolute_path)) })
+					queue.push(base) })
 				.on('end', function(){
-					Promise.all(queue)
+					Promise.all(queue.map(function(base){
+						return loadPreviews(base, pattern, previews, index_dir, absolute_path) }))
 						.then(function(){
-							resolve(previews) }) }) }) } }
+							resolve(previews) }, reject) }) }) } }
 
 
 // XXX
