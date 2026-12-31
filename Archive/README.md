@@ -19,6 +19,7 @@ media
 │       └── work
 │           ├── sync-flash.sh
 │           ├── process-archive.sh
+│           ├── process-archive.cjs
 │           ├── compress-archive.sh
 │           └── update-exif.sh
 ├── README.md
@@ -28,7 +29,8 @@ media
 ### Prerequisites
 
 For the scripts to function they need the following in path:
-- exiftool
+- Node.js 24 or later (the Viewer CLI runtime, no additional npm packages)
+- exiftool and, for low-resolution previews, vips
 - btrfs-utils (for the btrfs filesystem support)
 
 And the ImageGrid Viewer CLI (the `ig` utility) either linked or globally 
@@ -75,7 +77,7 @@ This will:
 
 ### `process-archive.sh`
 
-Process the syncronized data for use with [ImageGrid.Viewer]()
+Process the synchronized data for use with [ImageGrid.Viewer](../Viewer).
 
 ```shell
 $ ./process-archive.sh [FLAGS] PATH
@@ -85,6 +87,17 @@ This will:
 - Extract previews from RAW files
 - Extract metadata
 - Build index
+
+Keep the shell wrapper and its .cjs helper together. Pass an absolute or
+relative shoot path. With `-c` or `--common-previews relative/folder`, each
+card keeps its own files. The combined directory allocates unused names
+and records the mapping and content hashes in `.imagegrid-previews.jsonl`
+beside it. Keep this log with the archive. Existing previews and legacy
+`.~1~` backups are left in place. A changed input gets a new copy.
+Run one writer per shoot. A missing embedded JPEG reports the source and
+stops indexing. Supply the missing preview or investigate the RAW before
+retrying. `--skip-previews` skips resizing and gathering, `--skip-all`
+makes no changes.
 
 
 

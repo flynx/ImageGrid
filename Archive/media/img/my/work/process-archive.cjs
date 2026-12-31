@@ -1,0 +1,178 @@
+// Process a shoot without editing any existing file. Run one writer per shoot.
+const fs = require('node:fs')
+const path = require('node:path')
+const {execFileSync} = require('node:child_process')
+const {createHash} = require('node:crypto')
+const preview = 'preview (RAW)'
+const high = 'hi-res (RAW)'
+const exists = file => fs.lstatSync(file, {throwIfNoEntry:false})
+function directory(dir){
+	const entry = exists(dir)
+	if(!entry){ fs.mkdirSync(dir) }
+	else if(!entry.isDirectory()){ throw Error('Expected a directory, not a link or file: '+dir) }
+	return dir
+}
+function numbered(name, i){
+	const {name:base, ext} = path.parse(name)
+	return i ? base+'_'+i+ext : name
+}
+function tool(cmd, args){
+	return execFileSync(cmd, args, {maxBuffer:128*1024*1024, stdio:['ignore','pipe','inherit']})
+}
+function digest(data){
+	return createHash('sha256').update(data).digest('hex')
+}
+
+// Persist the association, even for two different cards with identical pixels.
+// A changed source or an edited destination gets a fresh name on the next run.
+function collect(root, dir, sources){
+	const log = path.join(path.dirname(dir),'.imagegrid-previews.jsonl')
+	if(exists(log) && !exists(log).isFile()){ throw Error('Invalid preview log: '+log) }
+	const previous = new Map()
+	for(const line of (exists(log) ? fs.readFileSync(log,'utf8') : '').split('\n')){
+		if(!line){ continue }
+		const {source, name, hash} = JSON.parse(line)
+		if(typeof name !== 'string' || path.basename(name) !== name){ throw Error('Invalid name in '+log) }
+		previous.set(source,{name,hash}) }
+	for(const src of sources){
+		if(path.dirname(src) === dir){ continue }
+		const source = path.relative(root,src)
+		const data = fs.readFileSync(src)
+		const hash = digest(data)
+		const old = previous.get(source)
+		if(old && old.hash === hash){
+			const file = path.join(dir,old.name)
+			if(exists(file)?.isFile() && digest(fs.readFileSync(file)) === hash){ continue } }
+		for(let i=0;;i++){
+			const name = numbered(path.basename(src),i)
+			const file = path.join(dir,name)
+			try { fs.writeFileSync(file,data,{flag:'wx'}) }
+			catch(err){ if(err.code === 'EEXIST'){ continue }; throw err }
+			if(digest(fs.readFileSync(file)) !== hash){ throw Error('Copy mismatch: '+file) }
+			fs.appendFileSync(log,JSON.stringify({source,name,hash})+'\n')
+			break } }
+}
+
+// Select one basename for both outputs. Existing files of unknown origin
+// (including imports made by older versions) must never be repurposed.
+function extract(root, src, low){
+	const parent = path.dirname(src)
+	const base = parent === root ? root : path.dirname(parent)
+	const metadata = directory(path.join(base,'metadata'))
+	const output = directory(path.join(base,low ? high : preview))
+	const stem = path.parse(src).name
+	const source = path.relative(root,src)
+	for(let i=0;;i++){
+		const name = i ? stem+'_'+i : stem
+		const json = path.join(metadata,name+'.json')
+		const jpg = path.join(output,name+'.jpg')
+		const record = exists(json)
+		if(record){
+			if(!record.isFile()){ continue }
+			const [info] = JSON.parse(fs.readFileSync(json,'utf8'))
+			if(info.SourceFile !== source){ continue }
+			if(exists(jpg)?.isFile() && exists(jpg).size){ return }
+		} else if(exists(jpg)){ continue }
+		if(!record){
+			const info = JSON.parse(tool('exiftool',['-j','-G',src]))
+			info[0].SourceFile = source
+			fs.writeFileSync(json,JSON.stringify(info,null,2)+'\n',{flag:'wx'}) }
+		let bytes = tool('exiftool',['-b','-JpgFromRaw',src])
+		if(!bytes.length){ bytes = tool('exiftool',['-b','-PreviewImage',src]) }
+		if(!bytes.length){ throw Error('No embedded JPEG preview in '+src) }
+		// Copy metadata to a private intermediate file, never to an original.
+		const tmp = fs.mkdtempSync(path.join(output,'.extract-'))
+		try {
+			const image = path.join(tmp,'image.jpg')
+			fs.writeFileSync(image,bytes,{flag:'wx'})
+			tool('exiftool',['-overwrite_original','-tagsFromFile',src,'-all:all','-xmp',image])
+			fs.copyFileSync(image,jpg,fs.constants.COPYFILE_EXCL)
+			const time = fs.statSync(src).mtime
+			fs.utimesSync(jpg,time,time)
+		} finally { fs.rmSync(tmp,{recursive:true,force:true}) }
+		return }
+}
+
+function resize(src){
+	const dir = directory(path.join(path.dirname(path.dirname(src)),preview))
+	const out = path.join(dir,path.basename(src))
+	if(exists(out)?.isFile()){ return }
+	const tmp = fs.mkdtempSync(path.join(dir,'.resize-'))
+	try {
+		const image = path.join(tmp,'image.jpg')
+		tool('vips',['thumbnail',src,image+'[Q=90]','900','--size','down'])
+		fs.copyFileSync(image,out,fs.constants.COPYFILE_EXCL)
+		const time = fs.statSync(src).mtime
+		fs.utimesSync(out,time,time)
+	} finally { fs.rmSync(tmp,{recursive:true,force:true}) }
+}
+
+function* walk(dir, match){
+	for(const name of fs.readdirSync(dir).sort()){
+		if(name.startsWith('.')){ continue }
+		const file = path.join(dir,name)
+		const entry = exists(file)
+		if(entry.isDirectory()){
+			if(name === match){ yield file }
+			else if(![preview,high,'metadata'].includes(name)){ yield* walk(file,match) }
+		} else if(!match && entry.isFile() &&
+				/\.(arw|srf|sr2|cr[23w]|nef|nrw|dng|orf|raf|rw2|pef|raw|rwl|iiq|3fr|tiff?)$/i.test(name)){
+			yield file } }
+}
+function* photos(dirs){
+	for(const dir of dirs){
+		for(const name of fs.readdirSync(dir).sort()){
+			const file = path.join(dir,name)
+			if(/\.jpe?g$/i.test(name) && exists(file).isFile()){ yield file } } }
+}
+
+function main(args){
+	let common, low, skipArchive, skipPreviews, skipCache, root
+	while(args.length){
+		const arg = args.shift()
+		switch(arg){
+			case '-h': case '--help':
+				console.log('Usage: process-archive.sh [-c | --common-previews RELATIVE_DIR] [-l | --low-res-previews] [--skip-archive] [--skip-previews] [--skip-cache] [--skip-all] [ARCHIVE_ROOT]')
+				return
+			case '-c': common = '.'; break
+			case '--common-previews':
+				common = args.shift()
+				if(!common || common.startsWith('-') || path.isAbsolute(common) || common.split(path.sep).includes('..')){
+					throw Error('Expected a relative preview directory inside the archive') }
+				break
+			case '-l': case '--low-res-previews': low = true; break
+			case '--skip-archive': skipArchive = true; break
+			case '--skip-previews': skipPreviews = true; break
+			case '--skip-cache': skipCache = true; break
+			case '--skip-all': skipArchive = skipPreviews = skipCache = true; break
+			default:
+				if(arg.startsWith('-') || root){ throw Error('Unexpected argument: '+arg) }
+				root = arg } }
+	root = fs.realpathSync(root || '.')
+	directory(root)
+	if(skipArchive && skipPreviews && skipCache){ return }
+	if(!skipArchive){
+		let errors = 0
+		for(const src of [...walk(root)]){
+			try { extract(root,src,low) }
+			catch(err){ console.error(src,err.message); errors++ } }
+		if(errors){ throw Error(errors+' file(s) could not be processed. Indexing stopped.') } }
+	if(!skipPreviews){
+		for(const src of photos(walk(root,high))){ resize(src) } }
+	let dirs = [...walk(root,preview)]
+	if(common && !skipPreviews){
+		let dir = root
+		for(const part of common.split(path.sep)){ dir = directory(path.join(dir,part)) }
+		const dest = directory(path.join(dir,preview))
+		collect(root,dest,photos(dirs))
+		dirs = [dest] }
+	if(!skipCache){
+		for(const dir of dirs){
+			if(photos([dir]).next().done){ continue }
+			try { execFileSync('ig',['init',dir],{stdio:'inherit'}) }
+			catch(err){
+				if(err.code !== 'ENOENT'){ throw err }
+				execFileSync('buildcache',[dir],{stdio:'inherit',env:{...process.env,PYTHONIOENCODING:'UTF-8'}}) } } }
+}
+try { main(process.argv.slice(2)) }
+catch(err){ console.error(err.message); process.exitCode = 1 }
