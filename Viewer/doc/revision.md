@@ -1,5 +1,7 @@
 # Reviewing the desktop revision
 
+[Review by goal and trade-off](revision-overview.md) · [Migration functions](format-migrations.md) · [Workflow decisions and regression tests](workflow-changes.md)
+
 Start with the [three-photo exercise](build-review.md#a-quick-manual-check) on a copy. See [saving and recovery](index-guide.md) before opening an existing archive. The reference checkout is [fe8d8b1d](https://github.com/flynx/ImageGrid/tree/fe8d8b1d11816c80d56d6ff7675986b9b2486553).
 
 ## What to check first
@@ -19,7 +21,7 @@ Earlier builds displayed and exported a horizontal flip as a vertical one and vi
 
 ## Disk compatibility and rollback
 
-[Format tests](../test/formats.test.js) cover the 147-photo Gen1 sample, 1.0, numeric 2.0 ribbons, 3.0 tags, 3.1, the historical `varsion` spelling and loose image lists. [Disk round trips](../test/storage.test.js) load each generation, save to a separate directory and reopen it in a fresh model. They check focus, ribbon order, embedded tags, group covers and hidden members where present. An explicit unknown version fails before conversion. This remains a 3.1 writer. These fixtures cannot establish compatibility with every historical archive.
+[Format tests](../test/formats.test.js) cover the 147-photo Gen1 sample, 1.0, numeric 2.0 ribbons, Gen3 2.1–2.3 sidecars, 3.0 tags, 3.1, the historical `varsion` spelling and loose image lists. [Disk round trips](../test/storage.test.js) load each generation, save to a separate directory and reopen it in a fresh model. They check focus, ribbon order, embedded tags, group covers and hidden members where present. An explicit unknown version fails before conversion. This remains a 3.1 writer. These fixtures cannot establish compatibility with every historical archive.
 
 A save stages its files in `.saving-<timestamp>`. The reader detects interrupted publication. A normal write failure rolls back the files published by that attempt. This does not guarantee recovery from hardware failure. A previous Viewer cannot detect the staging marker. Restoring a dirty in-memory session also requires room for a copy of that session.
 
