@@ -89,17 +89,29 @@ directory. Earlier attempts stay under `.previous-*` in the transfer
 receipt, so allow space for another full copy.
 
 An open multi-card shoot has a hidden `.ig-multi-open` directory. The same
-title continues that shoot across midnight. Use a distinct title for
+title continues that shoot across midnight. `--multi --last` requires an
+existing open shoot. For a single card, omit both flags. Use a distinct title for
 a different shoot. If reading a card failed before a pending directory
 existed, retry the same command without `--resume`. Direct processing is
 blocked until the last transfer succeeds or the interactive session ends.
 Keep the session marker and each hidden `.ig-verified-*` receipt with
 the copied cards. Before copying the last card, the script reads the earlier
 copies again and compares them with their SHA-256 receipts. Interactive
-imports also check earlier cards before each new copy. If a copy or receipt
+imports also check earlier cards before each new copy. After final confirmation,
+every card including the last is verified again before indexing. If a copy or receipt
 is missing or changed, restore it from a verified backup before retrying.
 Keep the cards unchanged until the entire shoot is verified. For a second
 shoot on the same day, choose a new title.
+
+If all cards were copied and the final check failed, restore the verified
+copies and receipts first. From the archive work directory, recheck the
+existing session without importing the last card twice. Substitute your
+actual directory name and confirm that all cards are present.
+
+```sh
+shoot="./- 20261231 - Trip"
+node ./transfer.cjs --finish "$shoot" && ./process-archive.sh -c "$shoot"
+```
 
 After a later indexing failure, retry
 `process-archive.sh` on the existing shoot instead of copying again.

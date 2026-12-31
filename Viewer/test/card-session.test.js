@@ -190,3 +190,59 @@ test('last card without --multi must not bypass an open shoot of the same title'
     assert.ok(!fs.existsSync(at('indexed')))
     assert.ok(fs.existsSync(path.join(shoot(),'.ig-multi-open')))
 })
+
+test('the last card must continue an accessible open shoot',unix,async t=>{
+    const {at,run,shoot}=await fixture(t)
+    const opts=['--multi','--cp','--no-compress']
+    assert.equal(run('sync-flash',[...opts,'./A','Trip']).status,0)
+    const original=shoot()
+    fs.renameSync(original,at('offline'))
+    const last=run('sync-flash',[...opts,'--last','./B','Trip'])
+    assert.notEqual(last.status,0)
+    assert.match(last.stderr,/No open multi-card shoot/)
+    assert.ok(!fs.existsSync(original))
+    assert.ok(!fs.existsSync(at('indexed')))
+})
+
+for(const change of ['missing first', 'altered last', 'invalid receipt']){
+    test('final confirmation rechecks all cards and keeps markers after failure: '+change,unix,async t=>{
+        const {at,run,shoot}=await fixture(t)
+        for(const name of ['A','B']){
+            const p=run('sync-flash',['--multi','--cp','--no-compress','./'+name,'Trip'])
+            assert.equal(p.status,0,p.stderr)
+        }
+        const dir=shoot()
+        const open=path.join(dir,'.ig-multi-open')
+        const before=fs.readdirSync(open).sort()
+        assert.equal(before.length,2)
+        const cards=fs.readdirSync(dir).filter(name=>/^\d{8}\.\d+$/.test(name)).sort()
+        const target=change==='missing first' ? path.join(dir,cards[0])
+            : change==='altered last' ? path.join(dir,cards[1],'preview (RAW)','B.jpg')
+            : path.join(dir,before[1],'transfer.json')
+        const backup=at('unchanged')
+        fs.renameSync(target,backup)
+        if(change!=='missing first') fs.writeFileSync(target,'{}')
+        const finish=()=>spawnSync(process.execPath,[path.join(scripts,'transfer.cjs'),'--finish',dir],
+            {cwd:at(),encoding:'utf8',timeout:10000})
+        const failure=finish()
+        assert.notEqual(failure.status,0)
+        assert.deepEqual(fs.readdirSync(open).sort(),before)
+        assert.notEqual(run('process-archive',['-c',dir]).status,0)
+        assert.ok(!fs.existsSync(at('indexed')))
+        fs.renameSync(backup,target)
+        const retry=finish()
+        assert.equal(retry.status,0,retry.stderr)
+        assert.equal(run('process-archive',['-c',dir]).status,0)
+        assert.deepEqual(fs.readdirSync(path.join(dir,'preview (RAW)')).sort(),['A.jpg','B.jpg'])
+    })
+}
+
+test('a failed first read leaves no verified card for --last to continue',unix,async t=>{
+    const {at,run}=await fixture(t)
+    fs.mkdirSync(at('empty'))
+    const opts=['--multi','--cp','--no-compress']
+    assert.notEqual(run('sync-flash',[...opts,'./empty','Trip']).status,0)
+    const result=run('sync-flash',[...opts,'--last','./B','Trip'])
+    assert.notEqual(result.status,0)
+    assert.ok(!fs.existsSync(at('indexed')))
+})

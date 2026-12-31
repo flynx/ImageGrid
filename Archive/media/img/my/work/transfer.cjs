@@ -41,15 +41,18 @@ function openShoot(cwd, suffix){
 
 // A previous directory may have gone offline since the last invocation.
 // Never recycle its number or process the remaining cards as a whole shoot.
-function checkEarlierCards(parent, title, resume, verify){
+function checkCards(parent, title, resume, verify){
 	const names = fs.readdirSync(parent)
 	const unfinished = names.find(name => name.startsWith('.ig-pending-'))
 	if(unfinished && !resume){
 		throw Error('Resolve the pending transfer with --resume '+path.join(parent,unfinished)) }
 	const cards = new Set(names.filter(name => /^\d{8}\.\d+$/.test(name)))
 	const date = path.basename(parent).slice(2,10)
-	for(const id of fs.readdirSync(path.join(parent,marker))){
-		if(!/^\.ig-verified-[a-zA-Z0-9]+$/.test(id) ||
+	const open = path.join(parent,marker)
+	const expected = fs.readdirSync(open)
+	for(const id of expected){
+		if(!exists(path.join(open,id))?.isDirectory() || fs.readdirSync(path.join(open,id)).length ||
+				!/^\.ig-verified-[a-zA-Z0-9]+$/.test(id) ||
 				(!names.includes(id) && !(resume && path.basename(resume) === id.replace('verified','pending')))){
 			throw Error('Expected card receipt missing: '+id) } }
 	for(const name of names){
@@ -59,7 +62,7 @@ function checkEarlierCards(parent, title, resume, verify){
 		if(!exists(receipt)?.isDirectory() || !exists(record)?.isFile()){
 			throw Error('Invalid card receipt: '+receipt) }
 		const card = JSON.parse(fs.readFileSync(record,'utf8'))
-		if(card.title !== title || !card.multi || !cards.delete(card.name) ||
+		if(card.title !== title || card.multi !== 'yes' || !cards.delete(card.name) ||
 				!card.name.startsWith(date+'.')){
 			throw Error('Missing or inconsistent earlier card: '+receipt) }
 		const dir = path.join(parent,card.name)
@@ -71,6 +74,7 @@ function checkEarlierCards(parent, title, resume, verify){
 		const pending = JSON.parse(fs.readFileSync(path.join(resume,'transfer.json'),'utf8'))
 		cards.delete(pending.name) }
 	if(cards.size){ throw Error('Missing receipt for earlier card: '+[...cards].join(', ')) }
+	return expected
 }
 
 function finish(shoot){
@@ -81,10 +85,13 @@ function finish(shoot){
 		throw Error('Cannot finish this card transfer') }
 	const open = path.join(parent,marker)
 	if(!exists(open)?.isDirectory()){ throw Error('Invalid shoot marker: '+open) }
-	for(const id of fs.readdirSync(open)){
-		if(!/^\.ig-verified-[a-zA-Z0-9]+$/.test(id) || !exists(path.join(parent,id))?.isDirectory()){
-			throw Error('Expected card receipt missing: '+id) }
-		fs.rmdirSync(path.join(open,id)) }
+	// The interactive prompt can stay open indefinitely. Verify the whole
+	// shoot after confirmation, including the last card, before removing
+	// even the first marker. A failed check leaves the session retryable.
+	const title = path.basename(parent).slice('- YYYYMMDD - '.length)
+	const expected = checkCards(parent,title,null,true)
+	if(!expected.length){ throw Error('No verified cards in this session') }
+	for(const id of expected){ fs.rmdirSync(path.join(open,id)) }
 	fs.rmdirSync(open)
 }
 
@@ -102,6 +109,10 @@ function transfer([src, method, multi, title, resume, session, last, interactive
 		throw Error('An open shoot with this title requires --multi --last') }
 	if(multi){
 		const open = openShoot(cwd,suffix)
+		// Reading the first card can fail after opening an empty session.
+		// A last-card command cannot establish that the earlier card existed.
+		if(last && (!open || !fs.readdirSync(open).some(n => n.startsWith('.ig-verified-')))){
+			throw Error('No open multi-card shoot. Check the drive and title before using --multi --last.') }
 		parent = resume ? path.dirname(fs.realpathSync(resume))
 			: open || path.join(cwd,'- '+date+suffix)
 		if(path.dirname(parent) !== cwd || !/^- \d{8}/.test(path.basename(parent))
@@ -120,7 +131,7 @@ function transfer([src, method, multi, title, resume, session, last, interactive
 				throw Error('Existing shoot is not open. Use a different title: '+parent) }
 			fs.mkdirSync(pending) }
 		if(!exists(pending).isDirectory()){ throw Error('Invalid shoot marker: '+pending) }
-		checkEarlierCards(parent,title,resume,last || interactive) }
+		checkCards(parent,title,resume,last || interactive) }
 	const prefix = (multi ? '' : '- ')+date+'.'
 	const hash = fingerprint(src)
 	let target, staging

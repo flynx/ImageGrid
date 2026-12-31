@@ -15,7 +15,7 @@ while (( $# )); do
 	-h|-help|--help)
 		echo "Usage: sync-flash.sh [-i] [-m] [-l] [-b BASE] [--cp|--rsync] [--no-compress] [--resume DIR] DRIVE [TITLE]"
 		echo "  -m, --multi   group cards under one date and title"
-		echo "  -l, --last    build the combined shoot after this card"
+		echo "  -l, --last    with --multi, finish an existing open shoot after this card"
 		echo "  --resume DIR  retry a pending transfer with the same card and options"
 		echo "  --verify      verification is always enabled"
 		exit 0 ;;
