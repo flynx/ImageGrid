@@ -57,6 +57,7 @@ jobs:
       - name: Build and check the distribution
         run: |
           make dist
+          node scripts/check-dist.js dist/*.zip
           archive=(dist/*.zip)
           test "${#archive[@]}" = 1
           unpack=$(mktemp -d)

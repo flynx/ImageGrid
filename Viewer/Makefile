@@ -68,7 +68,8 @@
 ## 	ELECTRON_DIST	- electron distribution file name pattern
 ## 	BUILD_MODE	- "repack" on macOS, "in-place" by default elsewhere
 ##
-## macOS builds use ditto, plutil, shasum and codesign. The ad-hoc
+## Check release ZIP contents with node scripts/check-dist.js dist/*.zip
+## macOS builds use ditto, plutil and codesign. The ad-hoc
 ## signature is for local testing, without a Developer ID or notarization.
 ##
 ##
@@ -838,8 +839,9 @@ $(BUILD_DIR)/app.asar: $(PACK_FULL) Makefile
 
 ifeq ($(TARGET_OS),darwin)
 MAC_INPUTS = $(TARGET_DIR)/$(ELECTRON_DIST) $(BUILD_DIR)/app.asar \
-	$(BUILD_INFO) $(LICENSE) scripts/package-macos.sh
-MAC_PACKAGE = bash scripts/package-macos.sh "$<" "$@" "$(APP_NAME)" "$(APP_VERSION)" "$(BUILD_DIR)"
+	$(BUILD_INFO) $(LICENSE) scripts/package-macos.sh scripts/check-dist.js
+MAC_PACKAGE = node scripts/check-dist.js --electron "$<" && \
+	bash scripts/package-macos.sh "$<" "$@" "$(APP_NAME)" "$(APP_VERSION)" "$(BUILD_DIR)"
 
 $(BUILD_DIR)/$(APP_NAME)-%.unpacked: $(MAC_INPUTS)
 	$(MAC_PACKAGE)
@@ -856,7 +858,8 @@ else
 #$(BUILD_DIR)/$(APP_NAME)-%/: $(TARGET_DIR)/$(ELECTRON_DIST) \
 .PRECIOUS: $(BUILD_DIR)/$(APP_NAME).app/
 $(BUILD_DIR)/$(APP_NAME).app/: $(TARGET_DIR)/$(ELECTRON_DIST) \
-		$(BUILD_DIR)/app.asar $(BUILD_INFO) $(LICENSE)
+		$(BUILD_DIR)/app.asar $(BUILD_INFO) $(LICENSE) scripts/check-dist.js
+	node scripts/check-dist.js --electron "$<"
 	unzip -u "$<" -d "$@" 
 	cp -r $(BUILD_DIR)/app.asar* "$@/$(ASAR_PATH)/"
 	mv "$@/LICENSE{,.electron}"
@@ -881,7 +884,8 @@ $(BUILD_DIR)/$(APP_NAME).app/: $(TARGET_DIR)/$(ELECTRON_DIST) \
 # XXX need to setup app icons...
 # XXX either keep in sync with the repack version or abstract the actions...
 $(BUILD_DIR)/$(APP_NAME)-%.in-place.zip: $(TARGET_DIR)/$(ELECTRON_DIST) \
-		$(BUILD_DIR)/app.asar $(BUILD_INFO)
+		$(BUILD_DIR)/app.asar $(BUILD_INFO) scripts/check-dist.js
+	node scripts/check-dist.js --electron "$<"
 	cp "$<" "$@.tmp"
 #	# setup macos Info.plist config files...
 #	# XXX

@@ -9,11 +9,6 @@ name=$3
 version=$4
 build=$5
 
-# Check cached archives, too, using the published checksums bundled with
-# the exact version of Electron installed from package-lock.json.
-hash=$(node -p 'require("./node_modules/electron/checksums.json")[process.argv[1]]' "${archive##*/}")
-printf '%s  %s\n' "$hash" "$archive" | shasum -a 256 -c -
-
 # Keep the original bundle intact, including framework symlinks.
 work=$(mktemp -d "$build/mac.XXXXXX")
 trap 'rm -rf "$work"' EXIT
