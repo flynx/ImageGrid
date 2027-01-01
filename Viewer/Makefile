@@ -911,6 +911,13 @@ $(BUILD_DIR)/$(APP_NAME).app/: $(TARGET_DIR)/$(ELECTRON_DIST) \
 	@touch "$@"
 
 
+ifeq ($(TARGET_OS),darwin)
+# Electron.app is a signed directory tree. Repack it for both build modes
+# so the executable, Info.plist and resources stay in the same bundle.
+$(BUILD_DIR)/$(APP_NAME)-%.$(BUILD_MODE).zip: $(TARGET_DIR)/$(ELECTRON_DIST) \
+		$(BUILD_DIR)/app.asar $(BUILD_INFO) $(LICENSE) scripts/package-macos.sh
+	bash scripts/package-macos.sh "$<" "$@" "$(BUILD_DIR)" "$(APP_NAME)" "$(APP_VERSION)"
+else
 # modify the archive in place...
 # XXX need to take nw version part into account...
 # XXX update macos package settings...
@@ -958,6 +965,7 @@ $(BUILD_DIR)/$(APP_NAME)-%.in-place.zip: $(TARGET_DIR)/$(ELECTRON_DIST) \
 $(BUILD_DIR)/$(APP_NAME)-%.repack.zip: $(BUILD_DIR)/$(APP_NAME)-%/
 	$(MD) "$(@D)"
 	$(call zipFrom,$<,$@,*)
+endif
 
 
 # collect the built package to $(DIST_DIR)
