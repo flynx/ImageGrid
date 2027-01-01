@@ -381,11 +381,16 @@ var ElectronHostActions = actions.Actions({
 				// Electron 44 removed the renderer clipboard module.
 				c.toBlob(function(png){
 					if(!png){
-						return console.error('Could not encode image for copying') }
+						return window.alert('Could not encode the image for copying.') }
 					navigator.clipboard.write([new ClipboardItem({
 						'image/png': png,
 						'text/plain': new Blob([text], {type: 'text/plain'}),
-					})]).catch(function(err){ console.error(err) })
+					})]).catch(function(err){
+						// Never retry on focus. The clipboard may have changed.
+						window.alert('Could not copy the image.\n'
+							+ (err.name == 'NotAllowedError' && !document.hasFocus() ?
+								'Keep ImageGrid in focus and try again.'
+								: err.message)) })
 				}, 'image/png') }) }],
 	paste: ['- Image|Edit/Paste image',
 		function(){
