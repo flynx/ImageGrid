@@ -25,6 +25,7 @@ jobs:
   build:
 
     strategy:
+      fail-fast: false
       matrix:
         # XXX the mac build is broken for now -- running blind as I do 
         #     not have a mac to test on, but I will at least fix the 
@@ -41,7 +42,7 @@ jobs:
         working-directory: ./Viewer
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         persist-credentials: false
     - uses: actions/setup-node@v6
