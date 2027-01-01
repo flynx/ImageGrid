@@ -835,6 +835,8 @@ var FileSystemLoaderActions = actions.Actions({
 				array indicates that no changes were made.
 
 		`,
+		// Give the UI the same promise that the menu ignores.
+		{await: false},
 		function(options={}){
 			var context = 
 				options.linked === false ? 
@@ -847,6 +849,8 @@ var FileSystemLoaderActions = actions.Actions({
 				.then(async function(res){
 					if(res.flat().length > 0){
 						await context.saveIndex() }
+					// XXX BUG?: this is not returned by the action for some reason...
+					//		...await checkIndex() returns the checks after the write.
 					return res }) }],
 
 	// XXX might be a good idea to also search for previews here...
@@ -1285,6 +1289,12 @@ module.FileSystemLoaderUI = core.ImageGridFeatures.Feature({
 	],
 
 	actions: FileSystemLoaderUIActions,
+
+	handlers: [
+		['checkIndex',
+			function(res){
+				reportWriteError(res, 'Could not check or save the index.') }],
+	],
 })
 
 
@@ -2659,10 +2669,10 @@ module.FileSystemWriter = core.ImageGridFeatures.Feature({
 // Writer UI...
 
 // Menu and keyboard handlers do not await the action's result.
-function reportWriteError(result){
+function reportWriteError(result, message='Could not complete the save.'){
 	if(result instanceof Promise){
 		result.catch(function(err){
-			window.alert('Could not complete the save.\n'+ err.message) }) } }
+			window.alert(message +'\n'+ err.message) }) } }
 
 // XXX add writer UI feature...
 // 		- save as.. (browser)
@@ -2818,6 +2828,8 @@ var FileSystemWriterUIActions = actions.Actions({
 			var action = this.config['export-dialog-modes'][settings.mode].action
 			return this[action](settings) }],
 
+	// XXX this needs feedback...
+	//		...failed writes are reported, successful saves are still silent.
 	// XXX should this return a promise???
 	saveIndexHere: ['File/$Save',
 		core.doc`Save changes...

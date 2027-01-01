@@ -30,16 +30,20 @@ test('a file blocking the index directory remains untouched', async function(t){
 	assert.equal(fs.readFileSync(target, 'utf8'), 'existing file')
 })
 
-test('a failed index write keeps the edit and comment available for retry', async function(t){
-	var dir = tempDir(t)
+function photoIndex(dir, events=[]){
 	var ig = core.ImageGridFeatures.setup([
 		'lifecycle', 'fs-writer', 'fs-save-history', 'cache', 'changes', 'tags', '-ui'])
-	var events = []
 	ig.logger = {push(){ return this }, emit(name, value){ events.push([name, value]) }}
 	ig.images = images.Images.fromArray([dir +'/one.jpg'], dir)
 	ig.data = data.Data.fromArray(ig.images.keys())
 	ig.location.path = dir
 	ig.comments = {}
+	return ig }
+
+test('a failed index write keeps the edit and comment available for retry', async function(t){
+	var dir = tempDir(t)
+	var events = []
+	var ig = photoIndex(dir, events)
 	ig.setSaveComment('first pick')
 	ig.markChanged('all')
 	var snapshot = ig.unsaved_index = ig.json()
@@ -67,4 +71,25 @@ test('a failed index write keeps the edit and comment available for retry', asyn
 	var index = (await file.loadIndex(dir))[dir]
 	assert.deepEqual(index.data.order, ig.data.order)
 	assert.equal(index.images[ig.data.order[0]].path, './one.jpg')
+})
+
+test('checking the index reports a failed save once and still rejects', async function(t){
+	var dir = tempDir(t)
+	var ig = photoIndex(dir)
+	fs.writeFileSync(dir +'/one.jpg', 'photo')
+	ig.images[ig.data.order[0]].preview = {1080: 'missing.jpg'}
+	ig.markChanged('none')
+	fs.writeFileSync(dir +'/.ImageGrid', 'blocked')
+
+	var warnings = []
+	global.window = {alert(message){ warnings.push(message) }}
+	t.after(function(){ delete global.window })
+	load('features/filesystem').FileSystemLoaderUI.setup(ig)
+	// Like the menu, ignore the return value. Observe the action via its handler.
+	var checked = new Promise(function(resolve){
+		ig.one('checkIndex', function(result){ resolve(result) }) })
+	ig.checkIndex()
+	await assert.rejects(checked, /\.ImageGrid/)
+	assert.equal(warnings.length, 1)
+	assert.match(warnings[0], /\.ImageGrid/)
 })
