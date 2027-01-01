@@ -2,7 +2,14 @@ name: Viewer build
 
 
 on:
+  pull_request:
+    paths: ['Viewer/**', '.github/workflows/viewer-build.yml']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Upload to release-latest
+        type: boolean
+        default: false
 
   # XXX this gets any push -- the pattern does not work???...
   #push:
@@ -35,13 +42,17 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - uses: actions/setup-node@v6
+      with:
+        node-version: 24
 
 
     - name: Windows-specific
       if: ${{ matrix.os == 'windows-latest' }}
       run: |
-        choco install wget zip
+        choco install make wget zip unzip -y --no-progress
 
     - name: Ubuntu-specific
       if: ${{ matrix.os == 'ubuntu-latest' }}
@@ -63,12 +74,26 @@ jobs:
 
 
     - name: Pre-Build
-      run: make clean-all dev
+      run: |
+        npm ci
+        make dev
+        node ig.js --version
 
     - name: Build
-      run: make dist
+      run: |
+        make dist
+        unzip -tq dist/*.zip
+
+    - name: Save test build
+      if: github.event_name != 'release' && !inputs.publish
+      uses: actions/upload-artifact@v7
+      with:
+        path: Viewer/dist/*.zip
+        archive: false
+        if-no-files-found: error
 
     - name: Release
+      if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.publish)
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
