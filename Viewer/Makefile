@@ -259,7 +259,8 @@ LESSC := $(NPX) lessc
 ELECTRON ?= $(NPX) electron
 ELECTRON_REBUILD := $(NPX) electron-rebuild
 ASAR := $(NPX) asar
-ELECTRON_VERSION := $(strip $(shell $(ELECTRON) -v 2> /dev/null))
+# Electron 42+ can print a download notice before the version on first run.
+ELECTRON_VERSION := $(lastword $(shell $(ELECTRON) -v 2> /dev/null))
 ELECTRON_DOWNOAD_URL ?= \
 	https://github.com/electron/electron/releases/download/$(ELECTRON_VERSION)
 ELECTRON_DIST ?= electron-$(ELECTRON_VERSION)-$(TARGET_OS)-$(ARCH).zip

@@ -10,12 +10,11 @@
 if(typeof(process) != 'undefined'){
 	var pathlib = requirejs('path')
 	var url = requirejs('url')
-}
 
-var electron
-try{
-	electron = requirejs('electron')
-} catch(e){ }
+	// Requiring the npm package can download Electron during CLI indexing.
+	var electron = process.versions.electron && process.type == 'renderer'
+		&& requirejs('electron')
+}
 
 var VERSION = require('version').version
 
@@ -370,21 +369,24 @@ var ElectronHostActions = actions.Actions({
 		NOTE: this will rotate and flip the image according to image metadata...
 		`,
 		function(size){
-			var that = this
 			var url = this.images.getBestPreview(this.current, size, true).url
+			var text = process.platform.startsWith('win') ?
+				url.replace(/\//g, '\\')
+				: url
 			// prep image for copy...
 			img2canvas({
 				...this.images[this.current], 
 				url,
 			}, function(c){
-				electron.clipboard.write({
-					bookmark: that.images.getImageFileName(),
-					// compatibility -- windows paths...
-					text: process.platform.startsWith('win') ?
-						url.replace(/\//g, '\\')
-						: url,
-					image: electron.nativeImage.createFromDataURL(c.toDataURL('image/png')),
-				}) }) }],
+				// Electron 44 removed the renderer clipboard module.
+				c.toBlob(function(png){
+					if(!png){
+						return console.error('Could not encode image for copying') }
+					navigator.clipboard.write([new ClipboardItem({
+						'image/png': png,
+						'text/plain': new Blob([text], {type: 'text/plain'}),
+					})]).catch(function(err){ console.error(err) })
+				}, 'image/png') }) }],
 	paste: ['- Image|Edit/Paste image',
 		function(){
 			// XXX
