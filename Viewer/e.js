@@ -82,11 +82,7 @@ function createSplash(force=false){
 
 		autoHideMenuBar: true,
 	})
-	SPLASH.loadURL(url.format({
-		pathname: path.join(__dirname, 'splash.html'),
-		protocol: 'file:',
-		slashes: true
-	}))
+	SPLASH.loadURL(url.pathToFileURL(path.join(__dirname, 'splash.html')).href)
 	SPLASH.once('ready-to-show', function(){
 		this.webContents
 			// see if the splash screen is disabled...
@@ -163,11 +159,7 @@ function createWindow(force=false){
 	})
 	// disable default menu...
 	WIN.setMenu(null)
-	WIN.loadURL(url.format({
-		pathname: path.join(__dirname, 'index.html'),
-		protocol: 'file:',
-		slashes: true,
-	}))
+	WIN.loadURL(url.pathToFileURL(path.join(__dirname, 'index.html')).href)
 
 	WIN.once('ready-to-show', 
 		function(){ 

@@ -33,14 +33,10 @@ var setup = function(require, root){
 				root
 			: typeof(process) != 'undefined' 
 					&& process.versions.electron ?
-				(require.main ?
-					require.main.filename.split(/[\\\/]/g).slice(0, -1).join('/')
-					: document.baseURI
-						// remove URL protocol...
-						.replace(/^[a-zA-Z]+:\/\/\/?/, '/')
-						// remove leading '/' on windows drives...
-						.replace(/^\/[a-zA-Z]:/, '')
-						.split(/[#&]/)[0].split(/[\\\/]/g).slice(0, -1).join('/'))
+				require('path').dirname(require.main ?
+					require.main.filename
+					: require('url').fileURLToPath(document.baseURI))
+						.replace(/\\/g, '/')
 			:  '.',
 
 		// XXX this does not work on direct filesystem access...
