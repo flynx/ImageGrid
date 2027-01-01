@@ -941,6 +941,11 @@ module.CLI = core.ImageGridFeatures.Feature({
 						// XXX
 					})()
 
+				Promise.all(wait_for)
+					.catch(function(err){
+						process.exitCode = 1
+						console.error(err) })
+
 				// XXX not all promises in the system resolve strictly 
 				// 		after all the work is done, some resolve before that
 				// 		point and this calling process.exit() will interrupt 

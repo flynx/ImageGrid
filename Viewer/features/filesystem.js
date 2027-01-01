@@ -844,10 +844,9 @@ var FileSystemLoaderActions = actions.Actions({
 					context.indexCheckerActions
 						.map(function(action){
 							return context[action]() }))
-				.then(function(res){
-					res.flat().length > 0
-						&& context.saveIndex() 
-					// XXX BUG?: this is not returned by the action for some reason...
+				.then(async function(res){
+					if(res.flat().length > 0){
+						await context.saveIndex() }
 					return res }) }],
 
 	// XXX might be a good idea to also search for previews here...
@@ -1425,21 +1424,19 @@ module.FileSystemSaveHistory = core.ImageGridFeatures.Feature({
 			}],
 		['saveIndex',
 			function(res){
+				if(!(res instanceof Promise)){
+					return }
 				var that = this
 				var comments = this.comments && this.comments.save
-
-				if(comments && comments.current){
-					res
-						.then(function(res){
-							comments[that.location.from] = comments.current
-							delete comments.current
-
-							return res
-						})
-				}
-
-				// drop unsaved changes...
-				delete this.unsaved_index
+				var current = comments && comments.current
+				var unsaved = this.unsaved_index
+				res.then(function(index){
+					if(current && comments.current == current){
+						comments[index.date] = current
+						delete comments.current }
+					if(that.unsaved_index === unsaved){
+						delete that.unsaved_index }
+				}, function(){})
 			}],
 
 		// merge save comments...
@@ -1641,13 +1638,6 @@ module.FileSystemSaveHistoryUI = core.ImageGridFeatures.Feature({
 	],
 
 	actions: FileSystemSaveHistoryUIActions,
-
-	handlers: [
-		['saveIndex',
-			function(res){
-				delete this.unsaved_index
-			}],
-	]
 })
 
 
@@ -2659,7 +2649,7 @@ module.FileSystemWriter = core.ImageGridFeatures.Feature({
 					res.then(function(){
 						// XXX should be done for all things that save...
 						that.saved()
-						that.markChanged('none') }) } }],
+						that.markChanged('none') }, function(){}) } }],
 	],
 })
 
@@ -2667,6 +2657,12 @@ module.FileSystemWriter = core.ImageGridFeatures.Feature({
 
 //---------------------------------------------------------------------
 // Writer UI...
+
+// Menu and keyboard handlers do not await the action's result.
+function reportWriteError(result){
+	if(result instanceof Promise){
+		result.catch(function(err){
+			window.alert('Could not complete the save.\n'+ err.message) }) } }
 
 // XXX add writer UI feature...
 // 		- save as.. (browser)
@@ -2822,7 +2818,6 @@ var FileSystemWriterUIActions = actions.Actions({
 			var action = this.config['export-dialog-modes'][settings.mode].action
 			return this[action](settings) }],
 
-	// XXX this needs feedback...
 	// XXX should this return a promise???
 	saveIndexHere: ['File/$Save',
 		core.doc`Save changes...
@@ -2832,7 +2827,7 @@ var FileSystemWriterUIActions = actions.Actions({
 		`,
 		function(){ 
 			this.location.path ? 
-				this.saveIndex() 
+				reportWriteError(this.saveIndex())
 				: this.exportIndexDialog() }],
 	// XXX should this be a UI action???
 	// 		...at this point this depends on .saveIndexHere(..), thus 
@@ -3244,7 +3239,7 @@ var FileSystemWriterUIActions = actions.Actions({
 					{
 						cls: 'selected',
 						open: function(){
-							that.exportAs(settings)
+							reportWriteError(that.exportAs(settings))
 							dialog.close() },
 						buttons: [
 							['<i><small>Save preset</small></i>',
@@ -3428,7 +3423,7 @@ var FileSystemWriterUIActions = actions.Actions({
 							var preset = preset_index.get(title)
 							// export only if we get a good preset...
 							if(preset && getName(preset) == title){
-								that.exportAs(preset)
+								reportWriteError(that.exportAs(preset))
 								return make.dialog.close() }
 							// error...
 							logger 
@@ -3489,7 +3484,7 @@ var FileSystemWriterUIActions = actions.Actions({
 							var preset = history_index.get(title)
 							// export only if we get a good preset...
 							if(preset && getName(preset) == title){
-								that.exportAs(preset)
+								reportWriteError(that.exportAs(preset))
 								return make.dialog.close() }
 							// error...
 							logger 
