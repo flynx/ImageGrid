@@ -874,16 +874,17 @@ $(TARGET_DIR)/$(ELECTRON_DIST):
 # 	...should we bakup the original package.json???
 #$(BUILD_DIR)/app.asar:
 #	make check $(PACK_FULL)
-$(BUILD_DIR)/app.asar: $(PACK_FULL)
+$(BUILD_DIR)/app.asar: $(PACK_FULL) $(MAKEFILE_LIST)
 	# update package.json to start electron...
 	cd "$(BUILD_DIR)/$(APP_NAME)/" ; \
 		$(SED) -i 's/"index.html"/"e.js"/g' package.json
 	# remove electron from the dist...
 	rm -rf "$(BUILD_DIR)/$(APP_NAME)/$(NODE_DIR)/electron"
+	# Keep sharp's native binding and libvips together on disk.
 	cd "$(BUILD_DIR)" ; \
 		$(ASAR) p "$(APP_NAME)" app.asar \
 			--exclude-hidden \
-			--unpack-dir node_modules/sharp
+			--unpack-dir 'node_modules/{sharp*,@img/sharp-*}'
 
 
 # build the app dir...
