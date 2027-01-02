@@ -657,7 +657,9 @@ module.StoreLocalStorage = core.ImageGridFeatures.Feature({
 		'store',
 	],
 	isApplicable: function(){ 
-		return typeof(localStorage) != 'undefined' 
+		// Node can expose Web Storage without the window this handler uses.
+		return typeof(window) != 'undefined'
+			&& typeof(localStorage) != 'undefined'
 			&& typeof(sessionStorage) != 'undefined' },
 
 	actions: StoreLocalStorageActions,

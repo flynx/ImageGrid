@@ -991,7 +991,7 @@ var SharpActions = actions.Actions({
 					&& context.makePreviews(),
 			// save...
 			]).then(function(){
-				context.saveIndex() }) }],
+				return context.saveIndex() }) }],
 })
 
 

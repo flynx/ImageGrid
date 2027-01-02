@@ -751,10 +751,6 @@ function(json, path, date, filename_tpl, logger){
 
 	// build the path if it does not exist...
 	return ensureDir(path)
-		.catch(function(err){
-			logger 
-				&& logger.emit('error', err)
-			console.error(err) })
 		.then(function(){
 			logger 
 				&& logger.emit('path', path)
@@ -763,8 +759,8 @@ function(json, path, date, filename_tpl, logger){
 			// NOTE: we are not doing this sequencilly as there will not
 			// 		be too many files...
 			return Promise
-				.all(Object.keys(json)
-					.map(function(keyword){
+				.allSettled(Object.keys(json)
+					.map(async function(keyword){
 						//var data = JSON.stringify(json[keyword])
 						var data = JSON.stringify(json[keyword], null, spaces)
 
@@ -786,16 +782,19 @@ function(json, path, date, filename_tpl, logger){
 									&& logger.emit('queued', file)
 
 								return writeFile(file, data, 'utf8')
-									.catch(function(err){
-										logger 
-											&& logger.emit('error', err)
-										console.error(err) })
 									.then(function(){
 										logger 
 											&& logger.emit('written', file) }) }) }))
-				.then(function(){
+				.then(function(results){
+					// Finish sibling writes before a retry can reuse their paths.
+					var failed = results.find(function(r){ return r.status == 'rejected' })
+					if(failed){
+						throw failed.reason }
 					logger 
-						&& logger.emit('done', files) }) }) }
+						&& logger.emit('done', files) }) })
+		.catch(function(err){
+			logger && logger.emit('error', err)
+			throw err }) }
 
 
 
