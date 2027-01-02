@@ -807,6 +807,10 @@ $(BUILD_DIR)/$(APP_NAME)/: $(PROJECT_FILES) \
 $(BUILD_DIR)/$(APP_NAME)/$(NODE_DIR): $(NODE_DIR) $(PATCHES)
 	$(MD) "$@"
 	cp -r "$(NODE_DIR)" "$(@D)"
+ifneq ($(TARGET_OS)-$(ARCH),linux-x64)
+	# Keep the Linux native addon out of other distributions.
+	$(RM) "$@/sharp-electron"
+endif
 	@touch "$@"
 
 

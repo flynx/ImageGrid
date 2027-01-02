@@ -42,6 +42,7 @@
     "requirejs": "*",
     "requirejs-plugins": "*",
     "sharp": "^0.34.4",
+    "sharp-electron": "npm:@janhapke/sharp-electron@0.35.4-electron.1",
     "sharp-phash": "^2.0.0",
     "v8-compile-cache": "^2.2.0",
     "wildglob": "*"
@@ -52,6 +53,11 @@
     "pouchdb": "^7.2.2",
     "moment": "^2.29.1",
     "imghash": "^0.0.9"
+  },
+  "overrides": {
+    "sharp-electron": {
+      "sharp-upstream": "npm:sharp@0.34.5"
+    }
   },
   "optionalDependencies": {
     "pica": "*"
