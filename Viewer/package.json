@@ -29,7 +29,7 @@
     "fs-extra": "*",
     "fs-walk": "*",
     "generic-walk": "*",
-    "glob": "*",
+    "glob": "^14.0.0",
     "guarantee-events": "*",
     "ig-actions": "*",
     "ig-argv": "*",
