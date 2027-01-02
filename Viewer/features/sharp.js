@@ -15,7 +15,13 @@ var features = require('lib/features')
 var core = require('features/core')
 
 try{
-	var sharp = requirejs('sharp')
+	// Electron loads system GLib. The Linux x64 build of sharp-electron
+	// uses private GLib symbols to avoid a crash on image decode.
+	// https://github.com/electron/electron/issues/46323
+	var sharp = requirejs(
+		process.versions.electron && process.platform == 'linux' && process.arch == 'x64' ?
+			'sharp-electron'
+			: 'sharp')
 
 } catch(err){
 	var sharp = null

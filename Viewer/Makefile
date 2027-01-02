@@ -259,7 +259,8 @@ LESSC := $(NPX) lessc
 ELECTRON ?= $(NPX) electron
 ELECTRON_REBUILD := $(NPX) electron-rebuild
 ASAR := $(NPX) asar
-ELECTRON_VERSION := $(strip $(shell $(ELECTRON) -v 2> /dev/null))
+# Electron 42+ can print a download notice before the version on first run.
+ELECTRON_VERSION := $(lastword $(shell $(ELECTRON) -v 2> /dev/null))
 ELECTRON_DOWNOAD_URL ?= \
 	https://github.com/electron/electron/releases/download/$(ELECTRON_VERSION)
 ELECTRON_DIST ?= electron-$(ELECTRON_VERSION)-$(TARGET_OS)-$(ARCH).zip
@@ -806,6 +807,10 @@ $(BUILD_DIR)/$(APP_NAME)/: $(PROJECT_FILES) \
 $(BUILD_DIR)/$(APP_NAME)/$(NODE_DIR): $(NODE_DIR) $(PATCHES)
 	$(MD) "$@"
 	cp -r "$(NODE_DIR)" "$(@D)"
+ifneq ($(TARGET_OS)-$(ARCH),linux-x64)
+	# Keep the Linux native addon out of other distributions.
+	$(RM) "$@/sharp-electron"
+endif
 	@touch "$@"
 
 
