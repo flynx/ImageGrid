@@ -33,7 +33,7 @@ var widgets = require('features/ui-widgets')
 
 // XXX this includes a WebKit bug patch -- see inside...
 var img2canvas = 
-function({url, orientation, flipped}, callback){
+function({url, orientation, flipped}, callback, onerror){
 
 	// XXX PATCH...
 	// XXX <canvas>.drawImage(..) seems to take EXIF into account, ignoring 
@@ -61,6 +61,9 @@ function({url, orientation, flipped}, callback){
 				.removeChild(PATCHED_ELEMENTS) }
 
 	var img = new Image
+	img.onerror = function(){
+		CLEANUP_PATCH()
+		onerror && onerror() }
 	img.onload = function(){
 		// XXX .naturalWidth/.naturalHeight seem to ignore .imageOrientation 
 		// 		setting and orient the image via exif while .width/.height
@@ -369,29 +372,31 @@ var ElectronHostActions = actions.Actions({
 		NOTE: this will rotate and flip the image according to image metadata...
 		`,
 		function(size){
+			var that = this
 			var url = this.images.getBestPreview(this.current, size, true).url
+			var title = this.images.getImageFileName(this.current)
 			var text = process.platform.startsWith('win') ?
 				url.replace(/\//g, '\\')
 				: url
-			// prep image for copy...
-			img2canvas({
-				...this.images[this.current], 
-				url,
-			}, function(c){
-				// Electron 44 removed the renderer clipboard module.
-				c.toBlob(function(png){
-					if(!png){
-						return window.alert('Could not encode the image for copying.') }
-					navigator.clipboard.write([new ClipboardItem({
-						'image/png': png,
-						'text/plain': new Blob([text], {type: 'text/plain'}),
-					})]).catch(function(err){
-						// Never retry on focus. The clipboard may have changed.
-						window.alert('Could not copy the image.\n'
-							+ (err.name == 'NotAllowedError' && !document.hasFocus() ?
-								'Keep ImageGrid in focus and try again.'
-								: err.message)) })
-				}, 'image/png') }) }],
+			// Request clipboard access before decoding. The user may switch apps.
+			var png = new Promise(function(resolve, reject){
+				img2canvas({
+					...that.images[that.current],
+					url,
+				}, function(c){
+					c.toBlob(function(blob){
+						blob ? resolve(blob) : reject()
+					}, 'image/png') }, reject) })
+			var write = navigator.clipboard.write([new ClipboardItem({
+				'image/png': png,
+				'text/plain': new Blob([text], {type: 'text/plain'}),
+			})])
+			// A refused write may never consume the pending image.
+			Promise.all([png, write]).catch(function(){
+				var message = 'Could not copy '+ title
+				that.showProgress ?
+					that.showProgress(['Error', message], 0, 1, {forceShow: true})
+					: console.error(message) }) }],
 	paste: ['- Image|Edit/Paste image',
 		function(){
 			// XXX
