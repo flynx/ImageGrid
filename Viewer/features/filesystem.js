@@ -1293,7 +1293,7 @@ module.FileSystemLoaderUI = core.ImageGridFeatures.Feature({
 	handlers: [
 		['checkIndex',
 			function(res){
-				reportWriteError(res, 'Could not check or save the index.') }],
+				reportWriteError(this, res, 'Could not check or save the index.') }],
 	],
 })
 
@@ -2669,10 +2669,14 @@ module.FileSystemWriter = core.ImageGridFeatures.Feature({
 // Writer UI...
 
 // Menu and keyboard handlers do not await the action's result.
-function reportWriteError(result, message='Could not complete the save.'){
+function reportWriteError(context, result, message='Could not complete the save.'){
 	if(result instanceof Promise){
 		result.catch(function(err){
-			window.alert(message +'\n'+ err.message) }) } }
+			// Reuse the logger's Error bar. Its name is used in a selector.
+			context.showProgress ?
+				context.showProgress(['Error', message +' '+ (err && err.message || err)],
+					0, 1, {forceShow: true})
+				: console.error(message, err) }) } }
 
 // XXX add writer UI feature...
 // 		- save as.. (browser)
@@ -2839,7 +2843,7 @@ var FileSystemWriterUIActions = actions.Actions({
 		`,
 		function(){ 
 			this.location.path ? 
-				reportWriteError(this.saveIndex())
+				reportWriteError(this, this.saveIndex())
 				: this.exportIndexDialog() }],
 	// XXX should this be a UI action???
 	// 		...at this point this depends on .saveIndexHere(..), thus 
@@ -3251,7 +3255,7 @@ var FileSystemWriterUIActions = actions.Actions({
 					{
 						cls: 'selected',
 						open: function(){
-							reportWriteError(that.exportAs(settings))
+							reportWriteError(that, that.exportAs(settings))
 							dialog.close() },
 						buttons: [
 							['<i><small>Save preset</small></i>',
@@ -3435,7 +3439,7 @@ var FileSystemWriterUIActions = actions.Actions({
 							var preset = preset_index.get(title)
 							// export only if we get a good preset...
 							if(preset && getName(preset) == title){
-								reportWriteError(that.exportAs(preset))
+								reportWriteError(that, that.exportAs(preset))
 								return make.dialog.close() }
 							// error...
 							logger 
@@ -3496,7 +3500,7 @@ var FileSystemWriterUIActions = actions.Actions({
 							var preset = history_index.get(title)
 							// export only if we get a good preset...
 							if(preset && getName(preset) == title){
-								reportWriteError(that.exportAs(preset))
+								reportWriteError(that, that.exportAs(preset))
 								return make.dialog.close() }
 							// error...
 							logger 

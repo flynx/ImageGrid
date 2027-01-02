@@ -73,6 +73,18 @@ test('a failed index write keeps the edit and comment available for retry', asyn
 	assert.equal(index.images[ig.data.order[0]].path, './one.jpg')
 })
 
+test('Save keeps the filename in the progress details', async function(t){
+	var ig = photoIndex(tempDir(t))
+	load('features/filesystem').FileSystemWriterUI.setup(ig)
+	var error = new Error('Cannot write "<image>" [1].json')
+	ig.saveIndex = function(){ return Promise.reject(error) }
+	var warning = new Promise(function(resolve){ ig.showProgress = resolve })
+	ig.saveIndexHere()
+	var [name, detail] = await warning
+	assert.equal(name, 'Error')
+	assert.ok(detail.includes(error.message))
+})
+
 test('checking the index reports a failed save once and still rejects', async function(t){
 	var dir = tempDir(t)
 	var ig = photoIndex(dir)
@@ -82,14 +94,15 @@ test('checking the index reports a failed save once and still rejects', async fu
 	fs.writeFileSync(dir +'/.ImageGrid', 'blocked')
 
 	var warnings = []
-	global.window = {alert(message){ warnings.push(message) }}
-	t.after(function(){ delete global.window })
+	ig.showProgress = function(message){ warnings.push(message) }
 	load('features/filesystem').FileSystemLoaderUI.setup(ig)
 	// Like the menu, ignore the return value. Observe the action via its handler.
 	var checked = new Promise(function(resolve){
 		ig.one('checkIndex', function(result){ resolve(result) }) })
 	ig.checkIndex()
 	await assert.rejects(checked, /\.ImageGrid/)
+	assert.ok(ig.changes)
 	assert.equal(warnings.length, 1)
-	assert.match(warnings[0], /\.ImageGrid/)
+	assert.equal(warnings[0][0], 'Error')
+	assert.match(warnings[0][1], /\.ImageGrid/)
 })
